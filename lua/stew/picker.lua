@@ -4,6 +4,52 @@ local joblist = require("stew.job_list")
 local stew = require("stew")
 local util = require("stew.util")
 
+---@class LoadingIndicator
+---@field win number|nil
+---@field buf number|nil
+---@field timer any|nil
+
+---Create and show a loading indicator
+---@return LoadingIndicator
+local function create_loading_indicator()
+	local buf = vim.api.nvim_create_buf(false, true)
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "  Loading tasks...  " })
+
+	local width = 22
+	local height = 1
+	local win = vim.api.nvim_open_win(buf, false, {
+		relative = "editor",
+		width = width,
+		height = height,
+		row = math.floor((vim.o.lines - height) / 2),
+		col = math.floor((vim.o.columns - width) / 2),
+		style = "minimal",
+		border = "rounded",
+		noautocmd = true,
+	})
+
+	-- Set highlight
+	vim.api.nvim_set_option_value("winhl", "Normal:Normal,FloatBorder:FloatBorder", { win = win })
+
+	return { win = win, buf = buf, timer = nil }
+end
+
+---Close loading indicator
+---@param indicator LoadingIndicator
+local function close_loading_indicator(indicator)
+	if indicator.timer then
+		indicator.timer:stop()
+		indicator.timer:close()
+		indicator.timer = nil
+	end
+	if indicator.win and vim.api.nvim_win_is_valid(indicator.win) then
+		vim.api.nvim_win_close(indicator.win, true)
+	end
+	if indicator.buf and vim.api.nvim_buf_is_valid(indicator.buf) then
+		vim.api.nvim_buf_delete(indicator.buf, { force = true })
+	end
+end
+
 ---Format running indicator dots (up to 8)
 ---@param count number
 ---@return string
@@ -70,7 +116,23 @@ function M.pick_tasks()
 		return
 	end
 
+	-- Show loading indicator after 300ms delay
+	local indicator = nil
+	local loading_timer = vim.uv.new_timer()
+	loading_timer:start(300, 0, vim.schedule_wrap(function()
+		indicator = create_loading_indicator()
+	end))
+
+	-- Load tasks (may be slow due to LSP, etc.)
 	local tasks = stew.load_tasks()
+
+	-- Cancel/close loading indicator
+	loading_timer:stop()
+	loading_timer:close()
+	if indicator then
+		close_loading_indicator(indicator)
+	end
+
 	if #tasks == 0 then
 		vim.notify("Stew: No tasks available", vim.log.levels.WARN)
 		return
