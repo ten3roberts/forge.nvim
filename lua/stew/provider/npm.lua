@@ -1,6 +1,9 @@
 ---@class NpmProvider : Provider
 ---Provides tasks from package.json scripts with automatic package manager detection
-local M = {}
+local M = {
+	name = "npm",
+	icon = "󰎙",
+}
 
 local Task = require("stew.task")
 
@@ -150,6 +153,7 @@ local function script_to_task(script_name, pkg_dir, pkg_name, manager)
 
 	return Task.create({
 		name = name,
+		shortname = script_name,
 		command = cmd,
 		cwd = pkg_dir,
 	})

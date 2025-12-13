@@ -1,0 +1,140 @@
+---@class OpencodeProvider : Provider
+---Provides tasks from opencode sessions
+local M = {
+	name = "opencode",
+	icon = "",
+}
+
+local Task = require("stew.task")
+local util = require("stew.util")
+
+-- Cache for sessions per cwd
+local cache = {
+	cwd = nil,
+	sessions = nil,
+	timestamp = 0,
+}
+local CACHE_TTL_MS = 5 * 60 * 1000 -- 5 minutes
+
+---Truncate string to max length with ellipsis
+---@param str string
+---@param max_len number
+---@return string
+local function truncate(str, max_len)
+	if #str <= max_len then
+		return str
+	end
+	return str:sub(1, max_len - 1) .. "…"
+end
+
+---Convert opencode session to task
+---@param session table
+---@return Task
+local function session_to_task(session)
+	local title = session.title
+	if not title or title == "" then
+		title = session.id
+	end
+	return Task.create({
+		name = "opencode " .. truncate(title, 50),
+		shortname = "opencode",
+		command = { "opencode", "-s", session.id },
+		terminal = { kind = "tab" },
+	})
+end
+
+function M.init()
+	-- No initialization needed
+end
+
+---Fetch sessions from opencode CLI (async)
+---@async
+---@return table[]|nil
+local function fetch_sessions()
+	local result = util.system_async({ "opencode", "session", "list", "--format", "json", "-n", "25" })
+
+	if result.code ~= 0 then
+		util.debug("opencode: session list failed: " .. (result.stderr or ""))
+		return nil
+	end
+
+	local ok, sessions = pcall(vim.json.decode, result.stdout)
+	if not ok or not sessions then
+		util.debug("opencode: failed to parse sessions JSON")
+		return nil
+	end
+
+	return sessions
+end
+
+---Get sessions, using cache if valid
+---@async
+---@param cwd string
+---@return table[]
+local function get_sessions(cwd)
+	local now = vim.loop.now()
+
+	-- Check cache validity
+	if cache.cwd == cwd and cache.sessions and (now - cache.timestamp) < CACHE_TTL_MS then
+		util.debug("opencode: using cached sessions")
+		return cache.sessions
+	end
+
+	-- Fetch fresh data
+	local sessions = fetch_sessions()
+	if sessions then
+		cache.cwd = cwd
+		cache.sessions = sessions
+		cache.timestamp = now
+		util.debug("opencode: cached " .. #sessions .. " sessions")
+	end
+
+	return sessions or {}
+end
+
+---Load tasks from opencode sessions
+---@async
+---@return Task[]
+function M.load_tasks()
+	-- Check if opencode is available
+	if vim.fn.executable("opencode") == 0 then
+		util.debug("opencode: executable not found")
+		return {}
+	end
+
+	local cwd = vim.fn.getcwd()
+	local sessions = get_sessions(cwd)
+
+	local tasks = {}
+	local count = 0
+	local max_sessions = 5
+
+	-- Collect matching sessions
+	local matching = {}
+	for _, session in ipairs(sessions) do
+		if session.directory == cwd and count < max_sessions then
+			table.insert(matching, session)
+			count = count + 1
+		end
+	end
+
+	-- Reverse order so most recent appears last (before "new")
+	for i = #matching, 1, -1 do
+		table.insert(tasks, session_to_task(matching[i]))
+	end
+
+	-- Always add "new session" task at the end
+	table.insert(
+		tasks,
+		Task.create({
+			name = "opencode new",
+			shortname = "opencode",
+			command = { "opencode" },
+			terminal = { kind = "tab" },
+		})
+	)
+
+	return tasks
+end
+
+return M

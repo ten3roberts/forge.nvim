@@ -7,6 +7,8 @@ local TASKS_FILE = ".stew.json"
 ---@class LibraryProvider : Provider
 ---@field tasks Task[]
 local M = {
+	name = "library",
+	icon = "",
 	tasks = {},
 	_initialized = false,
 }

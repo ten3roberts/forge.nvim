@@ -1,6 +1,9 @@
 ---@class CargoLspProvider : Provider
 ---Provides tasks from rust-analyzer's experimental/runnables
-local M = {}
+local M = {
+	name = "lsp/cargo",
+	icon = "󱘗",
+}
 
 local async = require("plenary.async")
 local Task = require("stew.task")
@@ -56,34 +59,31 @@ end
 ---@param runnable CargoRunnable
 ---@return Task
 local function runnable_to_task(runnable)
+	-- Extract shortname from label (e.g., "cargo test foo" -> "test foo")
+	local shortname = runnable.label:gsub("^cargo%s*", "")
 	return Task.create({
 		name = runnable.label,
+		shortname = shortname,
 		command = build_command(runnable),
 		cwd = runnable.args.workspaceRoot,
 	})
 end
 
----Query runnables from all supporting LSP clients
+---Query runnables from rust-analyzer
 ---@param bufnr number
 ---@return CargoRunnable[]
 local function query_runnables(bufnr)
-	local clients = vim.lsp.get_clients({ bufnr = bufnr })
-	local supporting = {}
+	-- Only query rust-analyzer, which is the only LSP that supports experimental/runnables
+	local clients = vim.lsp.get_clients({ bufnr = bufnr, name = "rust_analyzer" })
 
-	for _, client in ipairs(clients) do
-		if client.supports_method("experimental/runnables") then
-			table.insert(supporting, client)
-		end
-	end
-
-	if #supporting == 0 then
+	if #clients == 0 then
 		return {}
 	end
 
 	local results = {}
 	local futures = {}
 
-	for _, client in ipairs(supporting) do
+	for _, client in ipairs(clients) do
 		table.insert(futures, function()
 			local err, runnables = request_runnables_async(client, bufnr)
 			if not err and runnables then

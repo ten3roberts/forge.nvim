@@ -1,5 +1,8 @@
 ---@class ExampleProvider: Provider
-local M = {}
+local M = {
+	name = "example",
+	icon = "󰆍",
+}
 
 function M.init()
 	-- No initialization needed for example provider

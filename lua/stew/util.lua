@@ -315,7 +315,8 @@ function M.remove_escape_codes(s)
 	-- from: https://stackoverflow.com/questions/48948630/lua-ansi-escapes-pattern
 	local ansi_escape_sequence_pattern = "[\27\155][][()#;?%d]*[A-PRZcf-ntqry=><~]"
 
-	return s:gsub(ansi_escape_sequence_pattern, ""):gsub("\r", "")
+	-- Wrap in parentheses to return only the string, not gsub's second return value (count)
+	return (s:gsub(ansi_escape_sequence_pattern, ""):gsub("\r", ""))
 end
 
 --from https://github.com/stevearc/overseer.nvim/blob/82ed207195b58a73b9f7d013d6eb3c7d78674ac9/lua/overseer/util.lua#L119
@@ -490,8 +491,44 @@ function M.report(msg, level)
 	vim.notify(msg, level or vim.log.levels.INFO, { title = "Stew.nvim" })
 end
 
+---Async wrapper for vim.system (yields in plenary async context)
+---@async
+---@param cmd string[]
+---@param opts? table
+---@return { code: number, stdout: string, stderr: string }
+function M.system_async(cmd, opts)
+	opts = opts or {}
+	opts.text = opts.text == nil and true or opts.text
+
+	local tx, rx = async.control.channel.oneshot()
+
+	vim.system(cmd, opts, function(result)
+		-- Must schedule to escape fast event context
+		vim.schedule(function()
+			-- Extract plain data to avoid userdata in SystemCompleted object
+			-- which causes "Cannot deepcopy object of type userdata" errors in plenary.async
+			tx({
+				code = result.code,
+				stdout = result.stdout,
+				stderr = result.stderr,
+				signal = result.signal,
+			})
+		end)
+	end)
+
+	return rx()
+end
+
 function M.report_error(msg)
 	M.report(msg, vim.log.levels.ERROR)
+end
+
+---Debug log (only shows when vim.g.stew_debug is true)
+---@param msg string
+function M.debug(msg)
+	if vim.g.stew_debug then
+		vim.notify("[stew] " .. msg, vim.log.levels.INFO)
+	end
 end
 
 return M

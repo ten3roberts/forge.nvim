@@ -4,14 +4,26 @@ local provider = require("stew.provider")
 local joblist = require("stew.job_list")
 local Task = require("stew.task")
 
+---@class QuickfixConfig
+---@field auto_open? boolean
+
 ---@class StewConfig
 ---@field providers Provider[]
 ---@field terminal TermConfig
 ---@field keymaps boolean
+---@field default_processors? string[]
+---@field processors? Processor[]
+---@field quickfix? QuickfixConfig
+---@field job_dispose_timeout? number seconds before completed jobs are disposed (default 300)
 
 ---@type StewConfig
 local default_config = {
-	providers = {},
+	providers = {
+		require("stew.provider.lsp.cargo"),
+		require("stew.provider.just"),
+		require("stew.provider.npm"),
+		require("stew.provider.opencode"),
+	},
 	terminal = {
 		kind = "float",
 		height = { 0.6, 40 },
@@ -19,6 +31,12 @@ local default_config = {
 		border = "rounded",
 	},
 	keymaps = true,
+	default_processors = { "errorformat" },
+	processors = {},
+	quickfix = {
+		auto_open = false,
+	},
+	job_dispose_timeout = 300, -- 5 minutes
 }
 
 ---@type StewConfig
@@ -32,16 +50,16 @@ local TaskLibrary = {
 
 -- Setup highlight groups
 local function setup_highlights()
-	-- Picker highlights
-	vim.api.nvim_set_hl(0, "StewRunning", { fg = "#ff00ff", default = true }) -- magenta
-	vim.api.nvim_set_hl(0, "StewSuccess", { fg = "#00ff00", default = true }) -- green
-	vim.api.nvim_set_hl(0, "StewFailed", { fg = "#ff0000", default = true }) -- red
+	-- Picker highlights (link to existing semantic highlight groups)
+	vim.api.nvim_set_hl(0, "StewRunning", { link = "DiagnosticSignHint", default = true })
+	vim.api.nvim_set_hl(0, "StewSuccess", { link = "DiagnosticOk", default = true })
+	vim.api.nvim_set_hl(0, "StewFailed", { link = "DiagnosticError", default = true })
 
 	-- Form highlights
-	vim.api.nvim_set_hl(0, "StewFormLabel", { fg = "#888888", bold = true, default = true })
-	vim.api.nvim_set_hl(0, "StewFormInput", { bg = "#1a1a1a", default = true })
-	vim.api.nvim_set_hl(0, "StewFormButton", { fg = "#ffffff", bg = "#444444", bold = true, default = true })
-	vim.api.nvim_set_hl(0, "StewFormButtonActive", { fg = "#000000", bg = "#88ff88", bold = true, default = true })
+	vim.api.nvim_set_hl(0, "StewFormLabel", { link = "Comment", default = true })
+	vim.api.nvim_set_hl(0, "StewFormInput", { link = "Normal", default = true })
+	vim.api.nvim_set_hl(0, "StewFormButton", { link = "StatusLine", default = true })
+	vim.api.nvim_set_hl(0, "StewFormButtonActive", { link = "PmenuSel", default = true })
 end
 
 -- Setup user commands
@@ -70,7 +88,7 @@ local function setup_commands()
 				joblist.stop_all()
 			end
 		elseif subcmd == "new" then
-			M.build_task()
+			M.build_new()
 		elseif subcmd == "edit" then
 			if arg then
 				local task = M.find_task(arg)
@@ -127,8 +145,8 @@ local function setup_keymaps()
 	end, { desc = "Stew: Run/focus task" })
 
 	vim.keymap.set("n", "<leader>ss", function()
-		require("stew.picker").pick_jobs()
-	end, { desc = "Stew: List jobs" })
+		require("stew.picker").pick_tasks()
+	end, { desc = "Stew: Run/focus task" })
 
 	vim.keymap.set("n", "<leader>sx", function()
 		joblist.stop_all()
@@ -136,8 +154,8 @@ local function setup_keymaps()
 	end, { desc = "Stew: Stop all jobs" })
 
 	vim.keymap.set("n", "<leader>sn", function()
-		M.build_task()
-	end, { desc = "Stew: New task" })
+		M.build_new()
+	end, { desc = "Stew: New task/bundle" })
 end
 
 ---Setup stew.nvim
@@ -146,6 +164,13 @@ function M.setup(opts)
 	config = vim.tbl_deep_extend("force", default_config, opts or {})
 
 	provider.setup(config.providers)
+
+	-- Setup processors
+	require("stew.processor").setup({
+		defaults = config.default_processors,
+		processors = config.processors,
+	})
+
 	setup_highlights()
 	setup_commands()
 	setup_keymaps()
@@ -175,6 +200,16 @@ function M.load_tasks()
 	return tasks
 end
 
+---Load tasks from all providers asynchronously
+---@param callback fun(tasks: Task[])
+function M.load_tasks_async(callback)
+	local tasks = vim.list_slice(TaskLibrary.tasks, 1, #TaskLibrary.tasks)
+	provider.load_tasks_with_callback(function(provider_tasks)
+		vim.list_extend(tasks, provider_tasks)
+		callback(tasks)
+	end)
+end
+
 ---Find a task by name
 ---@param name string
 ---@return Task|nil
@@ -200,7 +235,7 @@ end
 ---Run a task
 ---@param task Task|string
 ---@param opts? { stop_existing?: boolean, focus?: boolean }
----@return Job|nil
+---@return Job[] started jobs
 function M.run_task(task, opts)
 	opts = opts or {}
 
@@ -209,28 +244,30 @@ function M.run_task(task, opts)
 		local found = M.find_task(task)
 		if not found then
 			vim.notify("Stew: Task not found: " .. task, vim.log.levels.ERROR)
-			return nil
+			return {}
 		end
 		task = found
 	end
 
-	-- Stop existing instances if requested
+	-- Stop existing instances if requested (bundle-aware)
 	local old_job = nil
 	if opts.stop_existing then
-		old_job = joblist.last_job_for_task(task.name)
-		joblist.stop_by_task(task.name)
+		local old_jobs = task:get_jobs()
+		old_job = old_jobs[#old_jobs] -- most recent
+		for _, j in ipairs(old_jobs) do
+			j:stop()
+		end
 	end
 
-	-- Create and start job
-	local job = task:job()
-	job:start(old_job)
+	-- Start task (returns Job[] for both command and bundle)
+	local jobs = task:start({ old_job = old_job })
 
-	-- Focus terminal if requested
-	if opts.focus then
-		job:open_terminal(config.terminal)
+	-- Focus terminal if requested (focus the last job)
+	if opts.focus and #jobs > 0 then
+		jobs[#jobs]:open_terminal(config.terminal)
 	end
 
-	return job
+	return jobs
 end
 
 ---List all running jobs
@@ -256,7 +293,7 @@ function M.stop_all()
 	joblist.stop_all()
 end
 
----Open task creation modal
+---Open task creation modal (command task)
 function M.build_task()
 	require("stew.ui.task_form").open({
 		on_submit = function(task)
@@ -265,17 +302,50 @@ function M.build_task()
 	})
 end
 
+---Open bundle creation modal
+function M.build_bundle()
+	require("stew.ui.bundle_form").open({
+		on_submit = function(bundle)
+			require("stew.provider.library_provider").add_task(bundle)
+		end,
+	})
+end
+
+---Prompt user to choose between creating a task or bundle
+function M.build_new()
+	vim.ui.select({ "Command Task", "Bundle" }, {
+		prompt = "Create:",
+	}, function(choice)
+		if choice == "Command Task" then
+			M.build_task()
+		elseif choice == "Bundle" then
+			M.build_bundle()
+		end
+	end)
+end
+
 ---Open task edit modal
 ---@param task Task
 function M.edit_task(task)
-	require("stew.ui.task_form").open({
-		task = task,
-		on_submit = function(updated)
-			local lib = require("stew.provider.library_provider")
-			lib.remove_task(task.name)
-			lib.add_task(updated)
-		end,
-	})
+	if task.type == "bundle" then
+		require("stew.ui.bundle_form").open({
+			task = task,
+			on_submit = function(updated)
+				local lib = require("stew.provider.library_provider")
+				lib.remove_task(task.name)
+				lib.add_task(updated)
+			end,
+		})
+	else
+		require("stew.ui.task_form").open({
+			task = task,
+			on_submit = function(updated)
+				local lib = require("stew.provider.library_provider")
+				lib.remove_task(task.name)
+				lib.add_task(updated)
+			end,
+		})
+	end
 end
 
 return M

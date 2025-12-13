@@ -2,6 +2,7 @@ local api = vim.api
 local fn = vim.fn
 local joblist = require("stew.job_list")
 local util = require("stew.util")
+local frecency = require("stew.frecency")
 
 ---@class Job
 ---@field task Task
@@ -11,6 +12,10 @@ local util = require("stew.util")
 ---@field running boolean
 ---@field exitCode number|nil
 ---@field started_at number
+---@field output_lines string[]
+---@field processor_results ProcessorResult[]
+---@field disposal_timer uv_timer_t|nil
+---@field disposed boolean
 local Job = {}
 Job.__index = Job
 
@@ -25,27 +30,135 @@ function Job.create(task)
 		running = false,
 		exitCode = nil,
 		started_at = 0,
+		output_lines = {},
+		processor_results = {},
+		disposal_timer = nil,
+		disposed = false,
 	}, Job)
 end
 
----Start the job
----@param old_job Job|nil job being replaced (for window reuse)
----@return Job
-function Job:start(old_job)
+---Extract output lines from terminal buffer
+---@private
+---@return string[]
+function Job:_get_output_lines()
+	if not self.termbuf or not api.nvim_buf_is_valid(self.termbuf) then
+		return {}
+	end
+
+	local raw_lines = api.nvim_buf_get_lines(self.termbuf, 0, -1, false)
+
+	-- Strip ANSI escape codes and filter trailing empty lines
+	local lines = {}
+	for _, line in ipairs(raw_lines) do
+		table.insert(lines, util.remove_escape_codes(line))
+	end
+
+	-- Filter out empty lines from the end (terminal often has trailing empty lines)
+	while #lines > 0 and lines[#lines] == "" do
+		table.remove(lines)
+	end
+
+	return lines
+end
+
+---Process output through registered processors
+---@private
+function Job:_process_output()
+	local processor = require("stew.processor")
+	local processors = processor.get_for_task(self.task)
+
+	if #processors == 0 then
+		return
+	end
+
+	-- Get output from terminal buffer
+	self.output_lines = self:_get_output_lines()
+
+	-- Process through streaming processors (on_line)
+	local streaming_results = {}
+	for _, line in ipairs(self.output_lines) do
+		local line_results = processor.process_line(line, self, processors)
+		vim.list_extend(streaming_results, line_results)
+	end
+
+	-- Process through batch processors (on_exit)
+	local batch_results = processor.process_exit(self.output_lines, self, processors)
+
+	-- Combine results
+	self.processor_results = {}
+	vim.list_extend(self.processor_results, streaming_results)
+	vim.list_extend(self.processor_results, batch_results)
+
+	-- Populate quickfix if we have results
+	if #self.processor_results > 0 then
+		self:_populate_quickfix()
+	end
+end
+
+---Populate quickfix list with processor results
+---@private
+function Job:_populate_quickfix()
+	local items = {}
+	for _, r in ipairs(self.processor_results) do
+		table.insert(items, {
+			filename = r.filename,
+			lnum = r.lnum,
+			col = r.col,
+			text = r.text,
+			type = r.type,
+		})
+	end
+
+	fn.setqflist({}, "r", {
+		title = self.task.name,
+		items = items,
+	})
+
+	-- Auto-open quickfix if configured and there are errors
+	local stew_config = require("stew").get_config()
+	if stew_config.quickfix and stew_config.quickfix.auto_open then
+		local has_errors = false
+		for _, r in ipairs(self.processor_results) do
+			if r.type == "E" then
+				has_errors = true
+				break
+			end
+		end
+		if has_errors then
+			vim.cmd("copen")
+		end
+	end
+end
+
+---Actually start the job process
+---@private
+function Job:_do_start()
 	local function on_exit(_, code)
 		self.running = false
 		self.exitCode = code
-		joblist.remove_job(self)
+
+		-- Skip cleanup if job was already disposed (e.g., during restart)
+		if self.disposed then
+			return
+		end
+
+		-- Process output before disposing job
+		self:_process_output()
+
+		-- Schedule disposal after configured timeout
+		local timeout = require("stew").get_config().job_dispose_timeout or 300
+		self.disposal_timer = vim.defer_fn(function()
+			self:dispose()
+		end, timeout * 1000)
 
 		util.report(string.format("Task %q completed.\n\tExit code: %d", self.task.name, code))
 	end
 
-	local termbuf = api.nvim_create_buf(false, true)
-	self.termbuf = termbuf
-	self.started_at = vim.loop.now()
-
-	api.nvim_buf_call(termbuf, function()
+	api.nvim_buf_call(self.termbuf, function()
 		self.running = true
+
+		-- Notify user that task started
+		vim.notify(string.format("Stew: Started %q", self.task.name), vim.log.levels.INFO)
 
 		local opts = {
 			term = true,
@@ -65,10 +178,29 @@ function Job:start(old_job)
 		local jobnr = fn.jobstart(self.task.command, opts)
 		self.jobnr = jobnr
 	end)
+end
+
+---Start the job
+---@param old_job Job|nil job being replaced (for window reuse)
+---@return Job
+function Job:start(old_job)
+	-- Dispose any non-running jobs for this task (superseded by new start)
+	for _, old in ipairs(joblist.find_by_task(self.task.name)) do
+		if not old.running and old ~= old_job then
+			old:dispose()
+		end
+	end
+
+	local termbuf = api.nvim_create_buf(false, true)
+	self.termbuf = termbuf
+	self.started_at = vim.loop.now()
+
+	-- Record frecency for this task
+	frecency.record_use(self.task.name)
 
 	joblist.add_job(self)
 
-	-- If replacing an old job, reuse its window
+	-- If replacing an old job, reuse its window and delay start
 	if old_job and old_job.termbuf then
 		local wins = fn.win_findbuf(old_job.termbuf)
 		if #wins > 0 then
@@ -78,12 +210,18 @@ function Job:start(old_job)
 		if old_job.tabnr and api.nvim_tabpage_is_valid(old_job.tabnr) then
 			self.tabnr = old_job.tabnr
 		end
-		-- Schedule old buffer deletion
-		vim.schedule(function()
-			if api.nvim_buf_is_valid(old_job.termbuf) then
-				api.nvim_buf_delete(old_job.termbuf, { force = true })
+		-- Dispose the old job immediately (removes from joblist, cancels disposal timer)
+		old_job:dispose()
+
+		-- Delay start by 1s to let old process release sockets/resources
+		vim.defer_fn(function()
+			if api.nvim_buf_is_valid(self.termbuf) then
+				self:_do_start()
 			end
-		end)
+		end, 1000)
+	else
+		-- Fresh start, no delay needed
+		self:_do_start()
 	end
 
 	return self
@@ -93,6 +231,30 @@ end
 function Job:stop()
 	if self.running and self.jobnr then
 		fn.jobstop(self.jobnr)
+	end
+end
+
+---Dispose the job (remove from list, cleanup resources)
+function Job:dispose()
+	-- Mark as disposed to prevent on_exit callback from running cleanup
+	self.disposed = true
+
+	-- Cancel pending disposal timer if any
+	if self.disposal_timer then
+		self.disposal_timer:stop()
+		self.disposal_timer:close()
+		self.disposal_timer = nil
+	end
+
+	-- Remove from joblist
+	joblist.remove_job(self)
+
+	-- Delete terminal buffer if valid and not visible in any window
+	if self.termbuf and api.nvim_buf_is_valid(self.termbuf) then
+		local wins = fn.win_findbuf(self.termbuf)
+		if #wins == 0 then
+			api.nvim_buf_delete(self.termbuf, { force = true })
+		end
 	end
 end
 
@@ -160,11 +322,26 @@ local function open_term_window(config, bufnr)
 			border = config.border,
 		})
 
+		-- Close on 'q' key
 		vim.keymap.set("n", "q", function()
 			if api.nvim_win_is_valid(win) then
 				api.nvim_win_close(win, false)
 			end
 		end, { buffer = bufnr })
+
+		-- Close when clicking outside (losing focus)
+		-- Deferred to prevent issues with other plugins
+		vim.defer_fn(function()
+			api.nvim_create_autocmd("WinLeave", {
+				buffer = bufnr,
+				once = true,
+				callback = function()
+					if api.nvim_win_is_valid(win) then
+						api.nvim_win_close(win, false)
+					end
+				end,
+			})
+		end, 500)
 
 		return win
 	elseif config.kind == "split" then
@@ -202,17 +379,21 @@ function Job:open_terminal(config)
 			for _, win in ipairs(wins) do
 				if api.nvim_win_get_tabpage(win) == self.tabnr then
 					api.nvim_set_current_win(win)
+					util.scroll_to_end(win)
 					return
 				end
 			end
 			-- Buffer not in a window in this tab, set it
-			api.nvim_win_set_buf(api.nvim_get_current_win(), self.termbuf)
+			local win = api.nvim_get_current_win()
+			api.nvim_win_set_buf(win, self.termbuf)
+			util.scroll_to_end(win)
 			return
 		end
 		-- Create new tab
 		local win = open_term_window(config, self.termbuf)
 		if win then
 			self.tabnr = api.nvim_win_get_tabpage(win)
+			util.scroll_to_end(win)
 		end
 		return
 	end
@@ -221,6 +402,7 @@ function Job:open_terminal(config)
 	local wins = fn.win_findbuf(self.termbuf)
 	if #wins > 0 then
 		api.nvim_set_current_win(wins[1])
+		util.scroll_to_end(wins[1])
 		return
 	end
 
@@ -228,6 +410,7 @@ function Job:open_terminal(config)
 	local win = open_term_window(config, self.termbuf)
 	if win then
 		api.nvim_set_current_win(win)
+		util.scroll_to_end(win)
 	end
 end
 

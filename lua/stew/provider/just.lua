@@ -1,8 +1,12 @@
 ---@class JustProvider : Provider
 ---Provides tasks from Justfile recipes via `just --dump --dump-format json`
-local M = {}
+local M = {
+	name = "just",
+	icon = "󰙛",
+}
 
 local Task = require("stew.task")
+local util = require("stew.util")
 
 ---@class JustRecipe
 ---@field name string
@@ -76,6 +80,7 @@ local function recipe_to_task(recipe, cwd)
 
 	return Task.create({
 		name = name,
+		shortname = recipe.name,
 		command = cmd,
 		cwd = cwd,
 	})
@@ -86,29 +91,36 @@ function M.init()
 end
 
 ---Load tasks from justfile
+---@async
 ---@return Task[]
 function M.load_tasks()
 	-- Check if just is available
 	if vim.fn.executable("just") == 0 then
+		util.debug("just: executable not found")
 		return {}
 	end
 
 	local justfile, cwd = find_justfile()
 	if not justfile or not cwd then
+		util.debug(string.format("just: no justfile found (searched from %s)", vim.fn.getcwd()))
 		return {}
 	end
 
-	-- Use vim.system for synchronous execution (simpler than async for this case)
-	local result = vim.system(
-		{ "just", "--unstable", "--dump", "--dump-format", "json" },
-		{ cwd = cwd, text = true }
-	):wait()
+	util.debug(string.format("just: found %s", justfile))
+
+	-- Use async vim.system to avoid blocking
+	local result = util.system_async({ "just", "--unstable", "--dump", "--dump-format", "json" }, { cwd = cwd })
 
 	if result.code ~= 0 then
+		util.debug(string.format("just: command failed (code %d): %s", result.code, result.stderr or ""))
 		return {}
 	end
 
+	util.debug(string.format("just: got JSON output (%d bytes)", #(result.stdout or "")))
+
 	local recipes = parse_recipes(result.stdout)
+	util.debug(string.format("just: parsed %d recipes", #recipes))
+
 	local tasks = {}
 
 	for _, recipe in ipairs(recipes) do
@@ -118,6 +130,7 @@ function M.load_tasks()
 		end
 	end
 
+	util.debug(string.format("just: returning %d tasks (after filtering private)", #tasks))
 	return tasks
 end
 
