@@ -32,9 +32,16 @@ local TaskLibrary = {
 
 -- Setup highlight groups
 local function setup_highlights()
+	-- Picker highlights
 	vim.api.nvim_set_hl(0, "StewRunning", { fg = "#ff00ff", default = true }) -- magenta
 	vim.api.nvim_set_hl(0, "StewSuccess", { fg = "#00ff00", default = true }) -- green
 	vim.api.nvim_set_hl(0, "StewFailed", { fg = "#ff0000", default = true }) -- red
+
+	-- Form highlights
+	vim.api.nvim_set_hl(0, "StewFormLabel", { fg = "#888888", bold = true, default = true })
+	vim.api.nvim_set_hl(0, "StewFormInput", { bg = "#1a1a1a", default = true })
+	vim.api.nvim_set_hl(0, "StewFormButton", { fg = "#ffffff", bg = "#444444", bold = true, default = true })
+	vim.api.nvim_set_hl(0, "StewFormButtonActive", { fg = "#000000", bg = "#88ff88", bold = true, default = true })
 end
 
 -- Setup user commands
@@ -62,6 +69,19 @@ local function setup_commands()
 			else
 				joblist.stop_all()
 			end
+		elseif subcmd == "new" then
+			M.build_task()
+		elseif subcmd == "edit" then
+			if arg then
+				local task = M.find_task(arg)
+				if task then
+					M.edit_task(task)
+				else
+					vim.notify("Stew: Task not found: " .. arg, vim.log.levels.ERROR)
+				end
+			else
+				vim.notify("Stew: Task name required for edit", vim.log.levels.ERROR)
+			end
 		else
 			-- Default: open task picker
 			require("stew.picker").pick_tasks()
@@ -74,14 +94,14 @@ local function setup_commands()
 
 			-- Complete subcommands
 			if n == 2 then
-				local subcmds = { "run", "tasks", "jobs", "stop" }
+				local subcmds = { "run", "tasks", "jobs", "stop", "new", "edit" }
 				return vim.tbl_filter(function(s)
 					return s:find(arglead, 1, true) == 1
 				end, subcmds)
 			end
 
-			-- Complete task names for run/stop
-			if n == 3 and (parts[2] == "run" or parts[2] == "stop" or parts[2] == "jobs") then
+			-- Complete task names for run/stop/edit/jobs
+			if n == 3 and (parts[2] == "run" or parts[2] == "stop" or parts[2] == "jobs" or parts[2] == "edit") then
 				local tasks = M.load_tasks()
 				local names = vim.tbl_map(function(t)
 					return t.name
@@ -114,6 +134,10 @@ local function setup_keymaps()
 		joblist.stop_all()
 		vim.notify("Stew: Stopped all jobs", vim.log.levels.INFO)
 	end, { desc = "Stew: Stop all jobs" })
+
+	vim.keymap.set("n", "<leader>sn", function()
+		M.build_task()
+	end, { desc = "Stew: New task" })
 end
 
 ---Setup stew.nvim
@@ -230,6 +254,28 @@ end
 ---Stop all jobs
 function M.stop_all()
 	joblist.stop_all()
+end
+
+---Open task creation modal
+function M.build_task()
+	require("stew.ui.task_form").open({
+		on_submit = function(task)
+			require("stew.provider.library_provider").add_task(task)
+		end,
+	})
+end
+
+---Open task edit modal
+---@param task Task
+function M.edit_task(task)
+	require("stew.ui.task_form").open({
+		task = task,
+		on_submit = function(updated)
+			local lib = require("stew.provider.library_provider")
+			lib.remove_task(task.name)
+			lib.add_task(updated)
+		end,
+	})
 end
 
 return M

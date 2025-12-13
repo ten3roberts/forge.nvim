@@ -223,23 +223,38 @@ end
 ---@param parse fun(string): any
 ---@return async fun(): string|nil
 function M.memoize_file(path, parse)
-	path = async.uv.fs_realpath(path)
-
+	local realpath = nil
 	local cache = nil
+	local watching = false
+
 	return function()
 		if cache then
 			return cache
 		end
 
-		if path == nil then
+		-- Resolve realpath on first call (inside async context)
+		if realpath == nil then
+			local err
+			err, realpath = async.uv.fs_realpath(path)
+			if err then
+				realpath = false -- Mark as checked but not found
+			end
+		end
+
+		if realpath == false then
 			return nil
 		end
 
-		local data, err = M.read_file_async(path)
+		local data, err = M.read_file_async(realpath)
 
-		M.watch_file(path, function()
-			cache = nil
-		end)
+		-- Set up file watching only once
+		if not watching then
+			watching = true
+			M.watch_file(realpath, function()
+				cache = nil
+				return true -- Keep watching
+			end)
+		end
 
 		local value = parse(data)
 

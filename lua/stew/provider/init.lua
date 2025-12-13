@@ -28,6 +28,10 @@ end
 
 ---@param providers Provider[]|nil
 function M.setup(providers)
+	-- Always register library_provider first (for .stew.json persistence)
+	M.register_provider(require("stew.provider.library_provider"))
+
+	-- Register user-provided providers
 	providers = providers or {}
 	for _, provider in ipairs(providers) do
 		M.register_provider(provider)

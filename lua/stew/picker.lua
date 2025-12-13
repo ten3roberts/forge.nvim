@@ -36,6 +36,32 @@ local function format_job_status(job)
 	end
 end
 
+-- Float terminal config for preview
+local float_config = {
+	kind = "float",
+	height = { 0.7, 80 },
+	width = { 0.8, 120 },
+	border = "rounded",
+}
+
+-- Compact centered layout (like vim.ui.select)
+local select_layout = {
+	layout = {
+		backdrop = false,
+		width = 0.3,
+		min_width = 40,
+		height = 0.4,
+		min_height = 12,
+		box = "vertical",
+		border = "rounded",
+		title = "{title}",
+		title_pos = "center",
+		{ win = "input", height = 1, border = "bottom" },
+		{ win = "list", border = "none" },
+		{ win = "preview", height = 3, border = "top" },
+	},
+}
+
 ---Pick and run/focus tasks
 function M.pick_tasks()
 	local ok, Snacks = pcall(require, "snacks")
@@ -66,6 +92,20 @@ function M.pick_tasks()
 	Snacks.picker.pick({
 		source = "Stew Tasks",
 		items = items,
+		layout = select_layout,
+		preview = function(ctx)
+			local item = ctx.item
+			if not item then
+				return
+			end
+			local lines = {
+				item.task.command,
+			}
+			if item.task.cwd then
+				table.insert(lines, "cwd: " .. item.task.cwd)
+			end
+			ctx.preview:set_lines(lines)
+		end,
 		format = function(item, _)
 			local dots = format_running_dots(item.running_count)
 			local ret = {
@@ -138,14 +178,35 @@ function M.pick_tasks()
 				-- Open jobs picker filtered to this task
 				M.pick_jobs(item.task.name)
 			end,
+			edit = function(picker, item)
+				picker:close()
+				if not item then
+					return
+				end
+				stew.edit_task(item.task)
+			end,
+			preview_float = function(picker, item)
+				if not item then
+					return
+				end
+				local last = joblist.last_job_for_task(item.task.name)
+				if last then
+					picker:close()
+					last:open_terminal(float_config)
+				else
+					vim.notify("Stew: No running job to preview", vim.log.levels.WARN)
+				end
+			end,
 		},
 		win = {
 			input = {
 				keys = {
-					["r"] = { "restart", desc = "Restart task" },
-					["R"] = { "restart_all", desc = "Restart all instances" },
-					["s"] = { "stop", desc = "Stop all instances" },
-					["j"] = { "jobs", desc = "Show jobs for task" },
+					["<C-r>"] = { "restart", desc = "Restart task" },
+					["<C-s>"] = { "restart_all", desc = "Restart all instances" },
+					["<C-q>"] = { "stop", desc = "Stop all instances" },
+					["<C-j>"] = { "jobs", desc = "Show jobs for task" },
+					["<C-e>"] = { "edit", desc = "Edit task" },
+					["<C-f>"] = { "preview_float", desc = "Preview terminal" },
 				},
 			},
 		},
@@ -198,6 +259,20 @@ function M.pick_jobs(task_name)
 	Snacks.picker.pick({
 		source = title,
 		items = items,
+		layout = select_layout,
+		preview = function(ctx)
+			local item = ctx.item
+			if not item then
+				return
+			end
+			local lines = {
+				item.job.task.command,
+			}
+			if item.job.task.cwd then
+				table.insert(lines, "cwd: " .. item.job.task.cwd)
+			end
+			ctx.preview:set_lines(lines)
+		end,
 		format = function(item, _)
 			local status, hl = format_job_status(item.job)
 			local duration = format_duration(item.job)
@@ -237,12 +312,20 @@ function M.pick_jobs(task_name)
 				new_job:start(item.job)
 				new_job:open_terminal()
 			end,
+			preview_float = function(picker, item)
+				if not item then
+					return
+				end
+				picker:close()
+				item.job:open_terminal(float_config)
+			end,
 		},
 		win = {
 			input = {
 				keys = {
-					["s"] = { "stop", desc = "Stop job" },
-					["r"] = { "restart", desc = "Restart job" },
+					["<C-q>"] = { "stop", desc = "Stop job" },
+					["<C-r>"] = { "restart", desc = "Restart job" },
+					["<C-f>"] = { "preview_float", desc = "Preview terminal" },
 				},
 			},
 		},

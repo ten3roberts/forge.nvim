@@ -46,7 +46,23 @@ function Job:start(old_job)
 
 	api.nvim_buf_call(termbuf, function()
 		self.running = true
-		local jobnr = fn.jobstart(self.task.command, { term = true, on_exit = vim.schedule_wrap(on_exit) })
+
+		local opts = {
+			term = true,
+			on_exit = vim.schedule_wrap(on_exit),
+		}
+
+		-- Apply task cwd
+		if self.task.cwd and self.task.cwd ~= "" then
+			opts.cwd = self.task.cwd
+		end
+
+		-- Apply task env
+		if self.task.env and next(self.task.env) then
+			opts.env = self.task.env
+		end
+
+		local jobnr = fn.jobstart(self.task.command, opts)
 		self.jobnr = jobnr
 	end)
 
@@ -174,7 +190,8 @@ function Job:open_terminal(config)
 		return
 	end
 
-	config = config or require("stew").get_config().terminal
+	-- Task-level terminal config overrides passed config and global config
+	config = self.task.terminal or config or require("stew").get_config().terminal
 
 	-- Tab mode: switch to existing tab if we have one
 	if config.kind == "tab" then
