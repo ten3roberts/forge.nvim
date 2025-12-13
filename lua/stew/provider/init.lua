@@ -1,10 +1,12 @@
+local async = require("plenary.async")
+
 ---@class Provider
----@field init fun()
+---@field init fun()|nil
 ---@field load_tasks fun(): Task[]
 
 ---Stores a list of task providers.
 ---
----A task provider is able to produce tasks, from a varying sources.
+---A task provider is able to produce tasks from varying sources.
 ---
 ---For instance:
 --- - LibraryProvider: manually added tasks
@@ -18,22 +20,54 @@ local M = {
 
 ---@param provider Provider
 function M.register_provider(provider)
-	provider.init()
+	if provider.init then
+		provider.init()
+	end
 	table.insert(M.providers, provider)
 end
 
+---@param providers Provider[]|nil
 function M.setup(providers)
+	providers = providers or {}
 	for _, provider in ipairs(providers) do
 		M.register_provider(provider)
 	end
 end
 
+---Load tasks from all providers
+---@async
+---@return Task[]
 function M.load_tasks_async()
-	local res = {}
-	local futures = {}
+	local results = {}
+
 	for _, provider in ipairs(M.providers) do
-		local provider_tasks = provider.load_tasks()
+		local ok, tasks = pcall(provider.load_tasks)
+		if ok and tasks then
+			vim.list_extend(results, tasks)
+		end
 	end
+
+	return results
+end
+
+---Load tasks synchronously (wraps async version)
+---@return Task[]
+function M.load_tasks()
+	local tasks = {}
+	local done = false
+
+	async.run(function()
+		tasks = M.load_tasks_async()
+	end, function()
+		done = true
+	end)
+
+	-- Wait for completion (with timeout)
+	vim.wait(5000, function()
+		return done
+	end, 10)
+
+	return tasks
 end
 
 return M

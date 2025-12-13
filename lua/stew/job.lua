@@ -1,48 +1,83 @@
 local api = vim.api
+local fn = vim.fn
 local joblist = require("stew.job_list")
 local util = require("stew.util")
 
 ---@class Job
 ---@field task Task
----@field jobnr number
----@field termbuf number
+---@field jobnr number|nil
+---@field termbuf number|nil
+---@field tabnr number|nil
 ---@field running boolean
----@field exitCode number?
+---@field exitCode number|nil
+---@field started_at number
 local Job = {}
 Job.__index = Job
 
 ---@param task Task
+---@return Job
 function Job.create(task)
 	return setmetatable({
 		task = task,
 		jobnr = nil,
+		termbuf = nil,
+		tabnr = nil,
 		running = false,
 		exitCode = nil,
+		started_at = 0,
 	}, Job)
 end
 
-function Job:start()
+---Start the job
+---@param old_job Job|nil job being replaced (for window reuse)
+---@return Job
+function Job:start(old_job)
 	local function on_exit(_, code)
 		self.running = false
 		self.exitCode = code
 		joblist.remove_job(self)
 
 		util.report(string.format("Task %q completed.\n\tExit code: %d", self.task.name, code))
-		-- Here you can add more logic to handle the job completion
 	end
 
 	local termbuf = api.nvim_create_buf(false, true)
 	self.termbuf = termbuf
+	self.started_at = vim.loop.now()
 
-	vim.api.nvim_buf_call(termbuf, function()
+	api.nvim_buf_call(termbuf, function()
 		self.running = true
-		local jobnr = vim.fn.jobstart(self.task.command, { term = true, on_exit = vim.schedule_wrap(on_exit) })
+		local jobnr = fn.jobstart(self.task.command, { term = true, on_exit = vim.schedule_wrap(on_exit) })
 		self.jobnr = jobnr
 	end)
 
 	joblist.add_job(self)
 
+	-- If replacing an old job, reuse its window
+	if old_job and old_job.termbuf then
+		local wins = fn.win_findbuf(old_job.termbuf)
+		if #wins > 0 then
+			api.nvim_win_set_buf(wins[1], self.termbuf)
+		end
+		-- Also inherit tab if it had one
+		if old_job.tabnr and api.nvim_tabpage_is_valid(old_job.tabnr) then
+			self.tabnr = old_job.tabnr
+		end
+		-- Schedule old buffer deletion
+		vim.schedule(function()
+			if api.nvim_buf_is_valid(old_job.termbuf) then
+				api.nvim_buf_delete(old_job.termbuf, { force = true })
+			end
+		end)
+	end
+
 	return self
+end
+
+---Stop the job
+function Job:stop()
+	if self.running and self.jobnr then
+		fn.jobstop(self.jobnr)
+	end
 end
 
 local function resolve_size(size, parent_size)
@@ -52,46 +87,50 @@ local function resolve_size(size, parent_size)
 
 	local min = parent_size
 	for _, v in ipairs(size) do
-		local v = v <= 1 and (v * parent_size) or v
-		min = math.min(min, v)
+		local resolved = v <= 1 and (v * parent_size) or v
+		min = math.min(min, resolved)
 	end
 
 	return math.ceil(min)
 end
 
 ---@class TermConfig
----@field height number
----@field width number
----@field kind "float" | "split" | "vsplit" | "smart"
----@field border "none" | "single" | "double" | "rounded" | "solid" | "shadow"
----@field global_terminal boolean
+---@field height number|number[]
+---@field width number|number[]
+---@field kind "float"|"split"|"vsplit"|"smart"|"tab"
+---@field border "none"|"single"|"double"|"rounded"|"solid"|"shadow"
 
----Opens a new terminal
+---Opens a terminal window
 ---@param config TermConfig
 ---@param bufnr number terminal buffer number
+---@return number|nil window handle
 local function open_term_window(config, bufnr)
 	config = vim.tbl_extend("keep", config or {}, {
-		height = { 0.3, 20 },
-		width = { 0.3, 80 },
+		height = { 0.6, 40 },
+		width = { 0.8, 120 },
 		kind = "float",
-		border = "single",
-		global_terminal = true,
+		border = "rounded",
 	})
 
 	local function open_split(split)
 		vim.cmd(split)
-		local win = vim.api.nvim_get_current_win()
+		local win = api.nvim_get_current_win()
 		api.nvim_win_set_buf(win, bufnr)
 		return win
 	end
 
-	if config.kind == "float" then
+	if config.kind == "tab" then
+		vim.cmd("tabnew")
+		local win = api.nvim_get_current_win()
+		api.nvim_win_set_buf(win, bufnr)
+		return win
+	elseif config.kind == "float" then
 		local lines = vim.o.lines
 		local cols = vim.o.columns
 		local cmdheight = vim.o.cmdheight
 
-		local height = math.ceil(resolve_size(config.height, lines))
-		local width = math.ceil(resolve_size(config.width, cols))
+		local height = resolve_size(config.height, lines)
+		local width = resolve_size(config.width, cols)
 
 		local row = math.ceil((lines - height) / 2 - cmdheight)
 		local col = math.ceil((cols - width) / 2)
@@ -122,18 +161,57 @@ local function open_term_window(config, bufnr)
 		local cmd = (w > h) and "vsplit" or "split"
 		return open_split(cmd)
 	else
-		api.nvim_err_writeln("Recipe: Unknown terminal mode " .. config.kind)
+		api.nvim_err_writeln("Stew: Unknown terminal mode " .. config.kind)
+		return nil
 	end
 end
 
+---Open or focus the job's terminal
+---@param config TermConfig|nil
 function Job:open_terminal(config)
 	if not self.termbuf then
 		util.report_error("Job: Terminal buffer not created")
+		return
 	end
 
+	config = config or require("stew").get_config().terminal
+
+	-- Tab mode: switch to existing tab if we have one
+	if config.kind == "tab" then
+		if self.tabnr and api.nvim_tabpage_is_valid(self.tabnr) then
+			api.nvim_set_current_tabpage(self.tabnr)
+			-- Find window with our buffer in this tab
+			local wins = fn.win_findbuf(self.termbuf)
+			for _, win in ipairs(wins) do
+				if api.nvim_win_get_tabpage(win) == self.tabnr then
+					api.nvim_set_current_win(win)
+					return
+				end
+			end
+			-- Buffer not in a window in this tab, set it
+			api.nvim_win_set_buf(api.nvim_get_current_win(), self.termbuf)
+			return
+		end
+		-- Create new tab
+		local win = open_term_window(config, self.termbuf)
+		if win then
+			self.tabnr = api.nvim_win_get_tabpage(win)
+		end
+		return
+	end
+
+	-- Non-tab modes: check if buffer is already visible
+	local wins = fn.win_findbuf(self.termbuf)
+	if #wins > 0 then
+		api.nvim_set_current_win(wins[1])
+		return
+	end
+
+	-- Open new window
 	local win = open_term_window(config, self.termbuf)
-	vim.api.nvim_win_set_buf(win, self.termbuf)
-	vim.api.nvim_set_current_win(win)
+	if win then
+		api.nvim_set_current_win(win)
+	end
 end
 
 return Job

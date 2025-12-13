@@ -9,7 +9,6 @@ function Task.create(o)
 	return setmetatable(o, Task)
 end
 
-local util = require("stew.util")
 local job = require("stew.job")
 
 function Task:serialize()

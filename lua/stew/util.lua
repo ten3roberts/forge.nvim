@@ -249,22 +249,19 @@ function M.memoize_file(path, parse)
 end
 
 ---@generic T
+---@param reader? fun(path: string): string|nil
 ---@return fun(path: string, parse: fun(data: string|nil, path: string|nil): T): T, boolean
 function M.memoize_files(reader)
 	local cache = {}
-	local reader = reader or M.read_file_async
+	reader = reader or M.read_file_async
 
 	---@async
 	return function(path, parse)
 		async.util.scheduler()
 
 		local realpath = vim.loop.fs_realpath(path)
-		-- local path = async.wrap(function(cb)
-		-- 	vim.loop.fs_realpath(path, cb)
-		-- end, 1)()
 
 		if realpath == nil then
-			require("recipe.logger").fmt_debug("Path %q not found", path)
 			return parse(), true
 		end
 
@@ -274,12 +271,9 @@ function M.memoize_files(reader)
 		end
 
 		-- Load and parse the file
-
 		local data, _ = reader(realpath)
 
-		local logger = require("recipe.logger")
 		M.watch_file(realpath, function()
-			logger.fmt_debug("changed %q", realpath)
 			cache[realpath] = nil
 		end)
 
@@ -309,19 +303,6 @@ function M.remove_escape_codes(s)
 	return s:gsub(ansi_escape_sequence_pattern, ""):gsub("\r", "")
 end
 
-local remove_escape_codes = M.remove_escape_codes
-
----@param task Task
-function M.curry_output(method, task)
-	local components = require("recipe.components")
-	local prev_line = ""
-	local on_output = components.collect_method(task.recipe, method)
-
-	return function(_, lines)
-		on_output(task)
-	end, function() end
-end
-
 --from https://github.com/stevearc/overseer.nvim/blob/82ed207195b58a73b9f7d013d6eb3c7d78674ac9/lua/overseer/util.lua#L119
 ---@param win number
 function M.scroll_to_end(win)
@@ -347,11 +328,6 @@ function M.scroll_to_end(win)
 		end
 	end
 	vim.api.nvim_win_set_cursor(win, { lnum, vim.api.nvim_strwidth(last_line) })
-end
-local function remove_escape_codes(s)
-	-- from: https://stackoverflow.com/questions/48948630/lua-ansi-escapes-pattern
-
-	return s:gsub("[\27\155][][()#;?%d]*[A-PRZcf-ntqry=><~]", ""):gsub("[\r\n\04\08]", "")
 end
 
 ---@class Position
