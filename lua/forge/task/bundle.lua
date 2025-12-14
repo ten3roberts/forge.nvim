@@ -1,6 +1,6 @@
-local util = require("forge.util")
+local log = require("plenary.log").new({ plugin = "forge", level = "debug" })
 
----@class BundleTask
+---@class BundleTask : Task
 ---@field name string
 ---@field shortname? string
 ---@field type "bundle"
@@ -69,7 +69,7 @@ function BundleTask:get_jobs()
 	-- Use pcall since get_subtasks can error
 	local ok, subtasks = pcall(self.get_subtasks, self)
 	if not ok then
-		util.debug("Bundle '" .. self.name .. "': failed to get subtasks: " .. tostring(subtasks))
+		log.debug("Bundle '" .. self.name .. "': failed to get subtasks: " .. tostring(subtasks))
 		return {}
 	end
 

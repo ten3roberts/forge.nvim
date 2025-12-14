@@ -1,5 +1,9 @@
 local async = require("plenary.async")
 local util = require("forge.util")
+local log = require("plenary.log").new({ plugin = "forge", level = "debug" })
+
+--- Provider timeout in milliseconds
+local PROVIDER_TIMEOUT_MS = 2000
 
 ---@class Provider
 ---@field name string|nil
@@ -83,7 +87,7 @@ local function validate_bundles(tasks)
 			if is_valid then
 				table.insert(valid_tasks, task)
 			else
-				util.debug(string.format("Bundle '%s' invalid: %s", task.name, table.concat(errors, ", ")))
+				log.debug("Bundle '" .. task.name .. "' invalid: " .. table.concat(errors, ", "))
 			end
 		else
 			table.insert(valid_tasks, task)
@@ -93,13 +97,59 @@ local function validate_bundles(tasks)
 	return valid_tasks
 end
 
----Load tasks from all providers in parallel
+---Load tasks from a single provider with timeout
+---@async
+---@param provider Provider
+---@return Task[]
+local function load_provider_tasks(provider)
+	local name = provider_name(provider)
+	log.debug("Querying provider: " .. name)
+
+	local tasks = nil
+	local timed_out = false
+
+	-- Run provider with timeout
+	local result = util.timeout(
+		function()
+			local ok, provider_tasks = pcall(provider.load_tasks)
+			if ok and provider_tasks then
+				return provider_tasks
+			else
+				local err = not ok and provider_tasks or "no tasks returned"
+				log.debug("Provider " .. name .. " failed: " .. tostring(err))
+				return {}
+			end
+		end,
+		PROVIDER_TIMEOUT_MS,
+		function()
+			timed_out = true
+			log.warn("Provider " .. name .. " timed out after " .. PROVIDER_TIMEOUT_MS .. "ms")
+		end
+	)
+
+	tasks = result or {}
+
+	if not timed_out and #tasks > 0 then
+		log.debug("Provider " .. name .. " returned " .. #tasks .. " tasks")
+	end
+
+	-- Propagate provider icon to tasks
+	if provider.icon then
+		for _, task in ipairs(tasks) do
+			task.icon = task.icon or provider.icon
+		end
+	end
+
+	return tasks
+end
+
+---Load tasks from all providers in parallel with per-provider timeout
 ---@async
 ---@return Task[]
 function M.load_tasks_async()
 	local results = {}
 
-	util.debug(string.format("Loading tasks from %d providers", #M.providers))
+	log.debug("Loading tasks from " .. #M.providers .. " providers")
 
 	-- Early return if no providers (async.util.join blocks on empty list)
 	if #M.providers == 0 then
@@ -109,24 +159,9 @@ function M.load_tasks_async()
 	-- Build list of async functions to run in parallel
 	local futures = {}
 	for _, provider in ipairs(M.providers) do
-		local name = provider_name(provider)
 		table.insert(futures, function()
-			util.debug(string.format("  Querying provider: %s", name))
-			local ok, tasks = pcall(provider.load_tasks)
-
-			if ok and tasks then
-				util.debug(string.format("  Provider %s returned %d tasks", name, #tasks))
-				-- Propagate provider icon to tasks
-				if provider.icon then
-					for _, task in ipairs(tasks) do
-						task.icon = task.icon or provider.icon
-					end
-				end
-				vim.list_extend(results, tasks)
-			else
-				local err = not ok and tasks or "no tasks returned"
-				util.debug(string.format("  Provider %s failed: %s", name, tostring(err)))
-			end
+			local tasks = load_provider_tasks(provider)
+			vim.list_extend(results, tasks)
 		end)
 	end
 
@@ -136,18 +171,20 @@ function M.load_tasks_async()
 	-- Validate bundles against the full task list
 	results = validate_bundles(results)
 
-	util.debug(string.format("Total tasks loaded: %d", #results))
+	log.debug("Total tasks loaded: " .. #results)
 	return results
 end
 
----Load tasks asynchronously with callback (non-blocking)
----@param callback fun(tasks: Task[])
-function M.load_tasks_with_callback(callback)
-	async.run(function()
-		local tasks = M.load_tasks_async()
-		callback(tasks)
-	end)
-end
+-- ---Load tasks asynchronously with callback (non-blocking)
+-- ---@param callback fun(tasks: Task[])
+-- function M.load_tasks_with_callback(callback)
+-- 	async.void(function()
+-- 		local tasks = M.load_tasks_async()
+-- 		callback(tasks)
+-- 	end)
+-- end
+
+M.load_tasks_with_callback = async.wrap(M.load_tasks, 0)
 
 ---Load tasks synchronously (blocks with vim.wait)
 ---@return Task[]

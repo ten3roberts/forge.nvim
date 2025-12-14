@@ -7,6 +7,7 @@ local M = {
 
 local Task = require("forge.task")
 local util = require("forge.util")
+local log = require("plenary.log").new({ plugin = "forge", level = "debug" })
 
 -- Cache for sessions per cwd
 local cache = {
@@ -73,18 +74,18 @@ local function fetch_sessions()
 		end, 500)
 
 		if result.code ~= 0 then
-			util.debug("opencode: session list failed: " .. (result.stderr or ""))
+			log.debug("opencode: session list failed: " .. (result.stderr or ""))
 			return nil
 		end
 
-		local sessions = util.timed("opencode: parse json", function()
+		local sessions = (function()
 			local ok, data = pcall(vim.json.decode, result.stdout or "")
 			if not ok or not data then
-				util.debug("opencode: failed to parse sessions JSON")
+				log.debug("opencode: failed to parse sessions JSON")
 				return nil
 			end
 			return data
-		end)
+		end)()
 
 		return sessions
 	end, 1000)
@@ -98,7 +99,7 @@ local function get_sessions(cwd)
 
 	-- Check cache validity
 	if cache.cwd == cwd and cache.sessions and (now - cache.timestamp) < CACHE_TTL_MS then
-		util.debug("opencode: using cached sessions")
+		log.debug("opencode: using cached sessions")
 		return cache.sessions
 	end
 
@@ -108,7 +109,7 @@ local function get_sessions(cwd)
 		cache.cwd = cwd
 		cache.sessions = sessions
 		cache.timestamp = now
-		util.debug("opencode: cached " .. #sessions .. " sessions")
+		log.debug("opencode: cached " .. #sessions .. " sessions")
 	end
 
 	return sessions or {}
@@ -117,11 +118,11 @@ end
 ---Load tasks from opencode sessions
 ---@return Task[]
 function M.load_tasks()
-	util.debug("Fetching opencode sessions")
+	log.debug("Fetching opencode sessions")
 
 	-- Check if opencode is available
 	if vim.fn.executable("opencode") == 0 then
-		util.debug("opencode: executable not found")
+		log.debug("opencode: executable not found")
 		return {}
 	end
 

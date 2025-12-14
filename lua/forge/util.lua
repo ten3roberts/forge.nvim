@@ -1,5 +1,6 @@
 local M = {}
 local async = require("plenary.async")
+local log = require("plenary.log").new({ plugin = "forge", level = "debug" })
 
 function M.format_time(ms)
 	local d, h, m, s = 0, 0, 0, 0
@@ -431,12 +432,10 @@ function M.report_error(msg)
 	M.report(msg, vim.log.levels.ERROR)
 end
 
----Debug log (only shows when vim.g.forge_debug is true)
+---Debug log (uses plenary.log)
 ---@param msg string
 function M.debug(msg)
-	if vim.g.forge_debug then
-		vim.notify("[forge] " .. msg, vim.log.levels.INFO)
-	end
+	log.debug(msg)
 end
 
 ---Measure and log execution time for a function
@@ -453,9 +452,9 @@ function M.timed(name, fn, warn_ms)
 	local elapsed = vim.loop.now() - start
 
 	if elapsed > warn_ms then
-		vim.notify(string.format("Forge: %s took %dms", name, elapsed), vim.log.levels.WARN)
+		log.warn(name .. " took " .. elapsed .. "ms")
 	else
-		M.debug(string.format("%s: %dms", name, elapsed))
+		log.debug(name .. ": " .. elapsed .. "ms")
 	end
 
 	return result

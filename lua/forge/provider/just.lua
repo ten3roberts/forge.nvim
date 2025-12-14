@@ -7,6 +7,7 @@ local M = {
 
 local Task = require("forge.task")
 local util = require("forge.util")
+local log = require("plenary.log").new({ plugin = "forge", level = "debug" })
 
 ---@class JustRecipe
 ---@field name string
@@ -96,34 +97,30 @@ end
 function M.load_tasks()
 	-- Check if just is available
 	if vim.fn.executable("just") == 0 then
-		util.debug("just: executable not found")
+		log.debug("just: executable not found")
 		return {}
 	end
 
-	-- local justfile, cwd = util.timed("just: find justfile", function()
 	local justfile, cwd = find_justfile()
-	-- end)
 	if not justfile or not cwd then
-		util.debug(string.format("just: no justfile found (searched from %s)", vim.fn.getcwd()))
+		log.debug("just: no justfile found (searched from " .. vim.fn.getcwd() .. ")")
 		return {}
 	end
 
-	util.debug(string.format("just: found %s", justfile))
+	log.debug("just: found " .. justfile)
 
 	-- Use async vim.system to avoid blocking
 	local result = util.system_async({ "just", "--unstable", "--dump", "--dump-format", "json" }, { cwd = cwd })
 
 	if result.code ~= 0 then
-		util.debug(string.format("just: command failed (code %d): %s", result.code, result.stderr or ""))
+		log.debug("just: command failed (code " .. result.code .. "): " .. (result.stderr or ""))
 		return {}
 	end
 
-	util.debug(string.format("just: got JSON output (%d bytes)", #(result.stdout or "")))
+	log.debug("just: got JSON output (" .. #(result.stdout or "") .. " bytes)")
 
-	local recipes = util.timed("just: parse json", function()
-		return parse_recipes(result.stdout)
-	end)
-	util.debug(string.format("just: parsed %d recipes", #recipes))
+	local recipes = parse_recipes(result.stdout)
+	log.debug("just: parsed " .. #recipes .. " recipes")
 
 	local tasks = {}
 
@@ -134,7 +131,7 @@ function M.load_tasks()
 		end
 	end
 
-	util.debug(string.format("just: returning %d tasks (after filtering private)", #tasks))
+	log.debug("just: returning " .. #tasks .. " tasks (after filtering private)")
 	return tasks
 end
 

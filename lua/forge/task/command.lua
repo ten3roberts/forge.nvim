@@ -1,6 +1,6 @@
 local joblist = require("forge.job_list")
 
----@class CommandTask
+---@class CommandTask : Task
 ---@field name string
 ---@field shortname? string
 ---@field type "command"

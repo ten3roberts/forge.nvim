@@ -1,9 +1,35 @@
 local M = {}
 
 local joblist = require("forge.job_list")
-local forge = require("forge")
 local util = require("forge.util")
 local frecency = require("forge.frecency")
+
+---Build snacks picker key binding if keymap is not false
+---@param key string|false|nil
+---@param action string
+---@param desc string
+---@return table|nil
+local function picker_key(key, action, desc)
+	if key == false or key == nil then
+		return nil
+	end
+	return { action, mode = { "i", "n" }, desc = desc }
+end
+
+---Build keys table from keymap config, filtering out disabled keys
+---@param keymaps table<string, string|false>
+---@param mappings table<string, {action: string, desc: string}>
+---@return table
+local function build_keys(keymaps, mappings)
+	local keys = {}
+	for name, mapping in pairs(mappings) do
+		local key = keymaps[name]
+		if key and key ~= false then
+			keys[key] = { mapping.action, mode = { "i", "n" }, desc = mapping.desc }
+		end
+	end
+	return keys
+end
 
 ---Format running indicator dots (up to 8)
 ---@param count number
@@ -102,6 +128,9 @@ function M.pick_tasks(opts)
 	local focus = opts.focus ~= false -- default true
 	local term_config = opts.terminal
 
+	local forge = require("forge")
+	local picker_keymaps, _ = forge.get_picker_keymaps()
+
 	local ok, Snacks = pcall(require, "snacks")
 	if not ok then
 		vim.notify("Forge: snacks.nvim is required for the picker", vim.log.levels.ERROR)
@@ -179,6 +208,7 @@ function M.pick_tasks(opts)
 
 				-- Start all selected, focus only the last
 				local last_job
+				local last_task_jobs
 				for _, item in ipairs(items) do
 					local jobs = item.task:get_jobs()
 					local running_jobs = vim.tbl_filter(function(j)
@@ -188,17 +218,24 @@ function M.pick_tasks(opts)
 					if #running_jobs > 0 then
 						-- Focus existing job (for bundles, pick the first running one)
 						last_job = running_jobs[#running_jobs]
+						last_task_jobs = jobs
 					else
 						-- Start task (returns Job[] for both command and bundle)
 						local started_jobs = item.task:start()
 						if #started_jobs > 0 then
 							last_job = started_jobs[#started_jobs]
+							last_task_jobs = started_jobs
 						end
 					end
 				end
 
 				if focus and last_job then
-					last_job:open_terminal(term_config)
+					-- If multiple jobs for this task, open job picker instead
+					if last_task_jobs and #last_task_jobs > 1 then
+						M.pick_jobs_for_task(last_job.task)
+					else
+						last_job:open_terminal(term_config)
+					end
 				end
 			end,
 			actions = {
@@ -298,12 +335,16 @@ function M.pick_tasks(opts)
 					end
 					-- Preview single item only (bundle-aware)
 					local jobs = item.task:get_jobs()
-					local last = jobs[#jobs]
-					if last then
-						picker:close()
-						last:open_terminal(float_config)
+					if #jobs == 0 then
+						vim.notify("Forge: No job to preview", vim.log.levels.WARN)
+						return
+					end
+					picker:close()
+					-- If multiple jobs, open job picker instead
+					if #jobs > 1 then
+						M.pick_jobs_for_task(item.task)
 					else
-						vim.notify("Forge: No running job to preview", vim.log.levels.WARN)
+						jobs[1]:open_terminal(float_config)
 					end
 				end,
 				run_background = function(picker)
@@ -328,6 +369,7 @@ function M.pick_tasks(opts)
 					end
 					-- Start all selected, focus only the last in tab (bundle-aware)
 					local last_job
+					local last_task_jobs
 					for _, item in ipairs(items) do
 						local jobs = item.task:get_jobs()
 						local running_jobs = vim.tbl_filter(function(j)
@@ -336,15 +378,22 @@ function M.pick_tasks(opts)
 
 						if #running_jobs > 0 then
 							last_job = running_jobs[#running_jobs]
+							last_task_jobs = jobs
 						else
 							local started_jobs = item.task:start()
 							if #started_jobs > 0 then
 								last_job = started_jobs[#started_jobs]
+								last_task_jobs = started_jobs
 							end
 						end
 					end
 					if last_job then
-						last_job:open_terminal({ kind = "tab" })
+						-- If multiple jobs for this task, open job picker instead
+						if last_task_jobs and #last_task_jobs > 1 then
+							M.pick_jobs_for_task(last_job.task)
+						else
+							last_job:open_terminal({ kind = "tab" })
+						end
 					end
 				end,
 				run_split = function(picker)
@@ -376,20 +425,20 @@ function M.pick_tasks(opts)
 					end
 				end,
 			},
-			win = {
-				input = {
-					keys = {
-						["<C-r>"] = { "restart", mode = { "i", "n" }, desc = "Restart task" },
-						["<C-x>"] = { "stop", mode = { "i", "n" }, desc = "Stop all instances" },
-						["<C-o>"] = { "jobs", mode = { "i", "n" }, desc = "Show jobs for task" },
-						["<C-e>"] = { "edit", mode = { "i", "n" }, desc = "Edit task" },
-						["<C-f>"] = { "preview_float", mode = { "i", "n" }, desc = "Preview terminal" },
-						["<C-s>"] = { "run_background", mode = { "i", "n" }, desc = "Run in background" },
-						["<C-t>"] = { "run_tab", mode = { "i", "n" }, desc = "Run/focus in tab" },
-						["<C-v>"] = { "run_split", mode = { "i", "n" }, desc = "Run/focus in split" },
-					},
-				},
+		win = {
+			input = {
+				keys = build_keys(picker_keymaps, {
+					restart = { action = "restart", desc = "Restart task" },
+					stop = { action = "stop", desc = "Stop all instances" },
+					jobs = { action = "jobs", desc = "Show jobs for task" },
+					edit = { action = "edit", desc = "Edit task" },
+					preview = { action = "preview_float", desc = "Preview terminal" },
+					background = { action = "run_background", desc = "Run in background" },
+					tab = { action = "run_tab", desc = "Run/focus in tab" },
+					split = { action = "run_split", desc = "Run/focus in split" },
+				}),
 			},
+		},
 		})
 	end)
 end
@@ -402,6 +451,9 @@ local function pick_jobs_impl(opts)
 		vim.notify("Forge: snacks.nvim is required for the picker", vim.log.levels.ERROR)
 		return
 	end
+
+	local forge = require("forge")
+	local _, jobs_keymaps = forge.get_picker_keymaps()
 
 	local jobs = opts.jobs
 	if #jobs == 0 then
@@ -509,12 +561,12 @@ local function pick_jobs_impl(opts)
 		},
 		win = {
 			input = {
-				keys = {
-					["<C-x>"] = { "stop", mode = { "i", "n" }, desc = "Stop job" },
-					["<C-r>"] = { "restart", mode = { "i", "n" }, desc = "Restart job" },
-					["<C-f>"] = { "preview_float", mode = { "i", "n" }, desc = "Preview terminal" },
-					["<C-d>"] = { "dismiss", mode = { "i", "n" }, desc = "Dismiss completed job" },
-				},
+				keys = build_keys(jobs_keymaps, {
+					stop = { action = "stop", desc = "Stop job" },
+					restart = { action = "restart", desc = "Restart job" },
+					preview = { action = "preview_float", desc = "Preview terminal" },
+					dismiss = { action = "dismiss", desc = "Dismiss completed job" },
+				}),
 			},
 		},
 	})

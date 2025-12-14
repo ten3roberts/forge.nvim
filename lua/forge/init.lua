@@ -7,15 +7,67 @@ local Task = require("forge.task")
 ---@class QuickfixConfig
 ---@field auto_open? boolean
 
+---@class ForgePickerKeymaps
+---@field restart? string|false Restart task (defapickerult: "<C-r>")
+---@field stop? string|false Stop task (default: "<C-x>")
+---@field jobs? string|false Show jobs for task (default: "<C-o>")
+---@field edit? string|false Edit task (default: "<C-e>")
+---@field preview? string|false Preview terminal (default: "<C-f>")
+---@field background? string|false Run in background (default: "<C-s>")
+---@field tab? string|false Run/focus in tab (default: "<C-t>")
+---@field split? string|false Run/focus in split (default: "<C-v>")
+
+---@class ForgeJobsPickerKeymaps
+---@field stop? string|false Stop job (default: "<C-x>")
+---@field restart? string|false Restart job (default: "<C-r>")
+---@field preview? string|false Preview terminal (default: "<C-f>")
+---@field dismiss? string|false Dismiss completed job (default: "<C-d>")
+
+---@class ForgeKeymaps
+---@field tasks? string|string[]|false Open task picker (default: {"<leader>sr", "<leader>ss"})
+---@field stop_all? string|string[]|false Stop all jobs (default: "<leader>sx")
+---@field new? string|string[]|false Create new task/bundle (default: "<leader>sn")
+---@field picker? ForgePickerKeymaps Task picker keymaps
+---@field jobs_picker? ForgeJobsPickerKeymaps Jobs picker keymaps
+
 ---@class ForgeConfig
 ---@field providers Provider[]
 ---@field terminal TermConfig
----@field keymaps boolean
+---@field keymaps ForgeKeymaps|boolean|false Keymap configuration (default: true for defaults, false to disable)
 ---@field default_processors? string[]
 ---@field processors? Processor[]
 ---@field quickfix? QuickfixConfig
 ---@field job_dispose_timeout? number seconds before completed jobs are disposed (default 300)
 ---@field term? ForgeTermConfig toggle terminal configuration
+
+---@type ForgePickerKeymaps
+local default_picker_keymaps = {
+	restart = "<C-r>",
+	stop = "<C-x>",
+	jobs = "<C-o>",
+	edit = "<C-e>",
+	preview = "<C-f>",
+	background = "<C-s>",
+	tab = "<C-t>",
+	split = "<C-v>",
+}
+
+---@type ForgeJobsPickerKeymaps
+local default_jobs_picker_keymaps = {
+	stop = "<C-x>",
+	restart = "<C-r>",
+	preview = "<C-f>",
+	dismiss = "<C-d>",
+}
+
+---@type ForgeKeymaps
+local default_keymaps = {
+	tasks = { "<leader>sr", "<leader>ss" },
+	stop_all = "<leader>sx",
+	new = "<leader>sn",
+	picker = default_picker_keymaps,
+	jobs_picker = default_jobs_picker_keymaps,
+}
 
 ---@type ForgeConfig
 local default_config = {
@@ -23,7 +75,7 @@ local default_config = {
 		require("forge.provider.just"),
 		require("forge.provider.npm"),
 		require("forge.provider.lsp.cargo"),
-		-- require("forge.provider.opencode"),
+		require("forge.provider.opencode"),
 	},
 	terminal = {
 		kind = "float",
@@ -31,7 +83,7 @@ local default_config = {
 		width = { 0.8, 120 },
 		border = "rounded",
 	},
-	keymaps = true,
+	keymaps = default_keymaps,
 	default_processors = { "errorformat" },
 	processors = {},
 	quickfix = {
@@ -42,12 +94,6 @@ local default_config = {
 
 ---@type ForgeConfig
 local config = vim.deepcopy(default_config)
-
----@class TaskLibrary
----@field tasks Task[]
-local TaskLibrary = {
-	tasks = {},
-}
 
 -- Setup highlight groups
 local function setup_highlights()
@@ -138,28 +184,53 @@ local function setup_commands()
 	})
 end
 
--- Setup keymaps
-local function setup_keymaps()
-	if not config.keymaps then
+---Set keymap(s) for an action
+---@param keys string|string[]|false
+---@param action fun()
+---@param desc string
+local function set_keymap(keys, action, desc)
+	if keys == false then
 		return
 	end
 
-	vim.keymap.set("n", "<leader>sr", function()
-		require("forge.picker").pick_tasks()
-	end, { desc = "Forge: Run/focus task" })
+	-- Normalize to array
+	if type(keys) == "string" then
+		keys = { keys }
+	end
 
-	vim.keymap.set("n", "<leader>ss", function()
-		require("forge.picker").pick_tasks()
-	end, { desc = "Forge: Run/focus task" })
+	for _, key in ipairs(keys) do
+		vim.keymap.set("n", key, action, { desc = desc })
+	end
+end
 
-	vim.keymap.set("n", "<leader>sx", function()
+-- Setup keymaps
+local function setup_keymaps()
+	-- Handle keymaps = false (disable all)
+	if config.keymaps == false then
+		return
+	end
+
+	-- Handle keymaps = true (use defaults)
+	local keymaps = config.keymaps
+	if keymaps == true then
+		keymaps = default_keymaps
+	end
+
+	-- Merge with defaults for partial overrides
+	keymaps = vim.tbl_extend("keep", keymaps, default_keymaps)
+
+	set_keymap(keymaps.tasks, function()
+		require("forge.picker").pick_tasks()
+	end, "Forge: Run/focus task")
+
+	set_keymap(keymaps.stop_all, function()
 		joblist.stop_all()
 		vim.notify("Forge: Stopped all jobs", vim.log.levels.INFO)
-	end, { desc = "Forge: Stop all jobs" })
+	end, "Forge: Stop all jobs")
 
-	vim.keymap.set("n", "<leader>sn", function()
+	set_keymap(keymaps.new, function()
 		M.build_new()
-	end, { desc = "Forge: New task/bundle" })
+	end, "Forge: New task/bundle")
 end
 
 ---Setup forge.nvim
@@ -191,6 +262,23 @@ function M.get_config()
 	return config
 end
 
+---Get picker keymaps (resolved with defaults)
+---@return ForgePickerKeymaps, ForgeJobsPickerKeymaps
+function M.get_picker_keymaps()
+	local keymaps = config.keymaps
+	if keymaps == false then
+		return {}, {}
+	end
+	if keymaps == true then
+		keymaps = default_keymaps
+	end
+
+	local picker = vim.tbl_extend("keep", keymaps.picker or {}, default_picker_keymaps)
+	local jobs_picker = vim.tbl_extend("keep", keymaps.jobs_picker or {}, default_jobs_picker_keymaps)
+
+	return picker, jobs_picker
+end
+
 ---Create and register a task
 ---@param task Task
 ---@return Task
@@ -212,9 +300,7 @@ end
 ---Load tasks from all providers asynchronously
 ---@param callback fun(tasks: Task[])
 function M.load_tasks_async(callback)
-	local tasks = vim.list_slice(TaskLibrary.tasks, 1, #TaskLibrary.tasks)
-	provider.load_tasks_with_callback(function(provider_tasks)
-		vim.list_extend(tasks, provider_tasks)
+	provider.load_tasks_with_callback(function(tasks)
 		callback(tasks)
 	end)
 end

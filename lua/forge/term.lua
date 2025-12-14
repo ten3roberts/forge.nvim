@@ -201,6 +201,25 @@ function M.send(nr, cmd)
 	end
 end
 
+---Send command to terminal once it's ready
+---@param nr number
+---@param cmd string
+---@param retries? number
+local function send_when_ready(nr, cmd, retries)
+	retries = retries or 20 -- ~1 second total with 50ms intervals
+
+	local job = get_job(nr)
+	if job and job.jobnr and job.running then
+		fn.chansend(job.jobnr, cmd .. "\n")
+	elseif retries > 0 then
+		vim.defer_fn(function()
+			send_when_ready(nr, cmd, retries - 1)
+		end, 50)
+	else
+		vim.notify("ForgeTerm: Terminal " .. nr .. " failed to start", vim.log.levels.WARN)
+	end
+end
+
 ---Setup ForgeTerm user command
 function M.setup_command()
 	api.nvim_create_user_command("ForgeTerm", function(opts)
@@ -208,7 +227,7 @@ function M.setup_command()
 		local nr = 0
 		local cmd = nil
 
-		-- Parse arguments: StewTerm [nr] [cmd...]
+		-- Parse arguments: ForgeTerm [nr] [cmd...]
 		if #args >= 1 then
 			local first = tonumber(args[1])
 			if first then
@@ -228,10 +247,7 @@ function M.setup_command()
 
 		-- Send command if provided
 		if cmd then
-			-- Defer to ensure terminal is ready
-			vim.defer_fn(function()
-				M.send(nr, cmd)
-			end, 100)
+			send_when_ready(nr, cmd)
 		end
 	end, {
 		nargs = "*",
