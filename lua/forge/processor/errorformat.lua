@@ -3,33 +3,48 @@ local M = {
 	name = "errorformat",
 }
 
+-- Generic errorformat patterns that work for most compilers/tools
+-- Format: file:line:col: message or file:line: message
+local GENERIC_ERRORFORMAT = table.concat({
+	"%f:%l:%c:%m", -- file:line:col:message
+	"%f:%l:%m", -- file:line:message
+	"%f(%l):%m", -- file(line):message (MSVC style)
+}, ",")
+
 ---@param output string[]
 ---@param job Job
 ---@return ProcessorResult[]
 function M.on_exit(output, job)
 	local compiler = job.task.compiler
 
-	-- Save current compiler/errorformat state
-	local old_compiler = vim.b.current_compiler
-	local old_efm = vim.opt.efm:get()
-	local old_makeprg = vim.o.makeprg
-
-	-- Set compiler if task specifies one (this sets the errorformat)
+	local efm
 	if compiler then
+		-- Save current compiler/errorformat state
+		local old_compiler = vim.b.current_compiler
+		local old_efm = vim.opt.efm:get()
+		local old_makeprg = vim.o.makeprg
+
+		-- Set compiler (this sets the errorformat)
 		vim.cmd("compiler! " .. compiler)
+		efm = vim.o.errorformat
+
+		-- Restore compiler state immediately
+		vim.b.current_compiler = old_compiler
+		vim.opt.efm = old_efm
+		vim.o.makeprg = old_makeprg
+		if old_compiler then
+			vim.cmd("compiler " .. old_compiler)
+		end
+	else
+		-- Use generic errorformat when no compiler specified
+		efm = GENERIC_ERRORFORMAT
 	end
 
-	local efm = vim.o.errorformat
-
-	-- Use vim's quickfix parsing with the (possibly compiler-specific) errorformat
-	local qf = vim.fn.getqflist({ lines = output, efm = efm })
-
-	-- Restore compiler state
-	vim.b.current_compiler = old_compiler
-	vim.opt.efm = old_efm
-	vim.o.makeprg = old_makeprg
-	if old_compiler then
-		vim.cmd("compiler " .. old_compiler)
+	-- Use vim's quickfix parsing with the errorformat
+	local ok, qf = pcall(vim.fn.getqflist, { lines = output, efm = efm })
+	if not ok then
+		-- Errorformat is invalid, return empty
+		return {}
 	end
 
 	local results = {}

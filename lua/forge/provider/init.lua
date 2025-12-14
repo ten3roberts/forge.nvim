@@ -21,8 +21,12 @@ local PROVIDER_TIMEOUT_MS = 2000
 --- - Justfile: Provides commands found in justfile
 ---@class ProviderRegistry
 ---@field providers Provider[]
+---@field cached_tasks Task[] Last known tasks for sync access
+---@field loading boolean Whether tasks are currently being loaded
 local M = {
 	providers = {},
+	cached_tasks = {},
+	loading = false,
 }
 
 ---@param provider Provider
@@ -153,8 +157,11 @@ function M.load_tasks_async()
 
 	-- Early return if no providers (async.util.join blocks on empty list)
 	if #M.providers == 0 then
+		M.cached_tasks = {}
 		return {}
 	end
+
+	M.loading = true
 
 	-- Build list of async functions to run in parallel
 	local futures = {}
@@ -171,38 +178,32 @@ function M.load_tasks_async()
 	-- Validate bundles against the full task list
 	results = validate_bundles(results)
 
+	-- Update cache
+	M.cached_tasks = results
+	M.loading = false
+
 	log.debug("Total tasks loaded: " .. #results)
 	return results
 end
 
--- ---Load tasks asynchronously with callback (non-blocking)
--- ---@param callback fun(tasks: Task[])
--- function M.load_tasks_with_callback(callback)
--- 	async.void(function()
--- 		local tasks = M.load_tasks_async()
--- 		callback(tasks)
--- 	end)
--- end
-
-M.load_tasks_with_callback = async.wrap(M.load_tasks, 0)
-
----Load tasks synchronously (blocks with vim.wait)
----@return Task[]
-function M.load_tasks()
-	local tasks = {}
-	local done = false
-
-	M.load_tasks_with_callback(function(result)
-		tasks = result
-		done = true
-	end)
-
-	-- Wait for completion (with overall timeout)
-	vim.wait(5000, function()
-		return done
-	end, 10)
-
-	return tasks
+---Load tasks with callback (non-blocking)
+---@param callback fun(tasks: Task[])
+function M.load_tasks_with_callback(callback)
+	async.void(function()
+		local tasks = M.load_tasks_async()
+		callback(tasks)
+	end)()
 end
 
+---Get cached tasks (non-blocking, for command completion)
+---Triggers async refresh in background if not already loading
+---@return Task[]
+function M.get_cached_tasks()
+	-- Trigger async refresh in background
+	if not M.loading then
+		M.load_tasks_with_callback(function(_) end)
+	end
+
+	return M.cached_tasks
+end
 return M

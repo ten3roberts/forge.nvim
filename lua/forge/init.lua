@@ -8,7 +8,7 @@ local Task = require("forge.task")
 ---@field auto_open? boolean
 
 ---@class ForgePickerKeymaps
----@field restart? string|false Restart task (defapickerult: "<C-r>")
+---@field restart? string|false Restart task (default: "<C-r>")
 ---@field stop? string|false Stop task (default: "<C-x>")
 ---@field jobs? string|false Show jobs for task (default: "<C-o>")
 ---@field edit? string|false Edit task (default: "<C-e>")
@@ -16,12 +16,14 @@ local Task = require("forge.task")
 ---@field background? string|false Run in background (default: "<C-s>")
 ---@field tab? string|false Run/focus in tab (default: "<C-t>")
 ---@field split? string|false Run/focus in split (default: "<C-v>")
+---@field persist? string|false Save task to library (default: "<C-p>")
 
 ---@class ForgeJobsPickerKeymaps
 ---@field stop? string|false Stop job (default: "<C-x>")
 ---@field restart? string|false Restart job (default: "<C-r>")
 ---@field preview? string|false Preview terminal (default: "<C-f>")
 ---@field dismiss? string|false Dismiss completed job (default: "<C-d>")
+---@field persist? string|false Save task to library (default: "<C-p>")
 
 ---@class ForgeKeymaps
 ---@field tasks? string|string[]|false Open task picker (default: {"<leader>sr", "<leader>ss"})
@@ -29,6 +31,10 @@ local Task = require("forge.task")
 ---@field new? string|string[]|false Create new task/bundle (default: "<leader>sn")
 ---@field picker? ForgePickerKeymaps Task picker keymaps
 ---@field jobs_picker? ForgeJobsPickerKeymaps Jobs picker keymaps
+
+---@class ForgePersistenceConfig
+---@field enabled? boolean Enable save/restore (default true)
+---@field restore_delay? number Milliseconds before restore prompt on startup (default 1000)
 
 ---@class ForgeConfig
 ---@field providers Provider[]
@@ -39,6 +45,7 @@ local Task = require("forge.task")
 ---@field quickfix? QuickfixConfig
 ---@field job_dispose_timeout? number seconds before completed jobs are disposed (default 300)
 ---@field term? ForgeTermConfig toggle terminal configuration
+---@field persistence? ForgePersistenceConfig session persistence configuration
 
 ---@type ForgePickerKeymaps
 local default_picker_keymaps = {
@@ -50,6 +57,7 @@ local default_picker_keymaps = {
 	background = "<C-s>",
 	tab = "<C-t>",
 	split = "<C-v>",
+	persist = "<C-e>",
 }
 
 ---@type ForgeJobsPickerKeymaps
@@ -58,6 +66,7 @@ local default_jobs_picker_keymaps = {
 	restart = "<C-r>",
 	preview = "<C-f>",
 	dismiss = "<C-d>",
+	persist = "<C-e>",
 }
 
 ---@type ForgeKeymaps
@@ -90,6 +99,10 @@ local default_config = {
 		auto_open = false,
 	},
 	job_dispose_timeout = 300, -- 5 minutes
+	persistence = {
+		enabled = true,
+		restore_delay = 1000,
+	},
 }
 
 ---@type ForgeConfig
@@ -110,6 +123,33 @@ local function setup_highlights()
 	vim.api.nvim_set_hl(0, "ForgeFormInput", { link = "Normal", default = true })
 	vim.api.nvim_set_hl(0, "ForgeFormButton", { link = "StatusLine", default = true })
 	vim.api.nvim_set_hl(0, "ForgeFormButtonActive", { link = "PmenuSel", default = true })
+end
+
+-- Setup session persistence
+local function setup_persistence()
+	local session = require("forge.session")
+	local persistence_config = config.persistence or {}
+
+	if persistence_config.enabled == false then
+		return
+	end
+
+	-- Block writes on VimLeavePre (preserve state for crash recovery)
+	vim.api.nvim_create_autocmd("VimLeavePre", {
+		callback = function()
+			session.block_writes()
+		end,
+	})
+
+	-- Try to restore session on VimEnter (with delay)
+	vim.api.nvim_create_autocmd("VimEnter", {
+		callback = function()
+			local delay = persistence_config.restore_delay or 1000
+			vim.defer_fn(function()
+				session.try_restore()
+			end, delay)
+		end,
+	})
 end
 
 -- Setup user commands
@@ -150,6 +190,11 @@ local function setup_commands()
 			else
 				vim.notify("Forge: Task name required for edit", vim.log.levels.ERROR)
 			end
+		elseif subcmd == "restore" then
+			require("forge.session").restore_session()
+		elseif subcmd == "clear-session" then
+			require("forge.session").clear()
+			vim.notify("Forge: Session cleared", vim.log.levels.INFO)
 		else
 			-- Default: open task picker
 			require("forge.picker").pick_tasks()
@@ -162,15 +207,16 @@ local function setup_commands()
 
 			-- Complete subcommands
 			if n == 2 then
-				local subcmds = { "run", "tasks", "jobs", "stop", "new", "edit" }
+				local subcmds = { "run", "tasks", "jobs", "stop", "new", "edit", "restore", "clear-session" }
 				return vim.tbl_filter(function(s)
 					return s:find(arglead, 1, true) == 1
 				end, subcmds)
 			end
 
 			-- Complete task names for run/stop/edit/jobs
+			-- Uses cached tasks to avoid blocking; triggers async refresh in background
 			if n == 3 and (parts[2] == "run" or parts[2] == "stop" or parts[2] == "jobs" or parts[2] == "edit") then
-				local tasks = M.load_tasks()
+				local tasks = provider.get_cached_tasks()
 				local names = vim.tbl_map(function(t)
 					return t.name
 				end, tasks)
@@ -249,6 +295,7 @@ function M.setup(opts)
 	setup_highlights()
 	setup_commands()
 	setup_keymaps()
+	setup_persistence()
 
 	-- Setup term module
 	local term = require("forge.term")
@@ -288,13 +335,11 @@ function M.create_task(task)
 	return new_task
 end
 
----Load tasks from all providers
+---Get cached tasks (non-blocking, for sync access like completion)
+---Triggers async refresh in background
 ---@return Task[]
-function M.load_tasks()
-	local tasks = vim.list_slice(TaskLibrary.tasks, 1, #TaskLibrary.tasks)
-	local provider_tasks = provider.load_tasks()
-	vim.list_extend(tasks, provider_tasks)
-	return tasks
+function M.get_cached_tasks()
+	return provider.get_cached_tasks()
 end
 
 ---Load tasks from all providers asynchronously
@@ -305,25 +350,16 @@ function M.load_tasks_async(callback)
 	end)
 end
 
----Find a task by name
+---Find a task by name (uses cached tasks)
 ---@param name string
 ---@return Task|nil
 function M.find_task(name)
-	-- Search library tasks first
-	for _, task in ipairs(TaskLibrary.tasks) do
+	local tasks = provider.get_cached_tasks()
+	for _, task in ipairs(tasks) do
 		if task.name == name then
 			return task
 		end
 	end
-
-	-- Then search provider tasks
-	local provider_tasks = provider.load_tasks()
-	for _, task in ipairs(provider_tasks) do
-		if task.name == name then
-			return task
-		end
-	end
-
 	return nil
 end
 

@@ -120,4 +120,47 @@ function M.remove_task(task_name)
 	return false
 end
 
+---Check if a task with the given name exists in library
+---@param task_name string
+---@return boolean
+function M.has_task(task_name)
+	for _, task in ipairs(M.tasks) do
+		if task.name == task_name then
+			return true
+		end
+	end
+	return false
+end
+
+---Save an external task to the library
+---Creates a copy of the task as a library task
+---@param task Task
+---@param new_name? string Optional new name for the task
+---@return boolean success
+function M.save_task(task, new_name)
+	local name = new_name or task.name
+
+	-- Check if already exists
+	if M.has_task(name) then
+		return false
+	end
+
+	-- Create a library copy of the task
+	local lib_task = Task.create({
+		type = task.type or "command",
+		name = name,
+		command = task.command,
+		cwd = task.cwd,
+		env = task.env,
+		args = task.args,
+		terminal = task.terminal,
+		processor = task.processor,
+		-- For bundles
+		tasks = task.tasks,
+	})
+
+	M.add_task(lib_task)
+	return true
+end
+
 return M

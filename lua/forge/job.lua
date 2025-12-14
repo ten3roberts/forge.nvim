@@ -3,6 +3,7 @@ local fn = vim.fn
 local joblist = require("forge.job_list")
 local util = require("forge.util")
 local frecency = require("forge.frecency")
+local session = require("forge.session")
 
 ---@class Job
 ---@field task Task
@@ -161,6 +162,9 @@ function Job:_do_start()
 			self:dispose()
 		end, timeout * 1000)
 
+		-- Schedule session persistence save (job stopped, remove from session)
+		session.schedule_save()
+
 		util.report(string.format("Task %q completed.\n\tExit code: %d", self.task.name, code))
 	end
 
@@ -231,6 +235,9 @@ function Job:start(old_job)
 
 	joblist.add_job(self)
 
+	-- Schedule session persistence save
+	session.schedule_save()
+
 	-- If replacing an old job, reuse its window and delay start
 	if old_job and old_job.termbuf then
 		local wins = fn.win_findbuf(old_job.termbuf)
@@ -273,7 +280,9 @@ function Job:dispose()
 	-- Cancel pending disposal timer if any
 	if self.disposal_timer then
 		self.disposal_timer:stop()
-		self.disposal_timer:close()
+		if not self.disposal_timer:is_closing() then
+			self.disposal_timer:close()
+		end
 		self.disposal_timer = nil
 	end
 

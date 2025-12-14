@@ -50,6 +50,26 @@ require("forge").setup({
 })
 ```
 
+## Usage
+
+Forge is built around two core concepts: **tasks** and **jobs**.
+
+- **Task**: A definition of something you can run (e.g., `cargo build`, `npm test`)
+  - Auto-discovered by providers from `justfile`, `package.json`, Cargo LSP, etc.
+  - Create custom tasks with `:Forge new`
+
+- **Job**: A running instance of a task
+  - Monitor, restart, or stop running jobs
+  - Same task can have multiple concurrent jobs
+
+**Basic workflow:**
+
+- Open the task picker with `:Forge` (or `<leader>sr`)
+- Select a task to run - output appears in a floating terminal
+- Use `:Forge jobs` (or `<C-o>` in the picker) to see running jobs
+- Stop jobs with `<C-x>` or `:Forge stop`
+- Errors are parsed to quickfix for easy navigation
+
 ## Commands
 
 | Command | Description |

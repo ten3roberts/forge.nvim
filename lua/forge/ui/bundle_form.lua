@@ -23,7 +23,7 @@ function M.open(opts)
 
 	-- Load available tasks (only command tasks, not bundles)
 	local forge = require("forge")
-	local all_tasks = forge.load_tasks()
+	local all_tasks = forge.get_cached_tasks()
 	local available_tasks = vim.tbl_filter(function(t)
 		return t.type == "command"
 	end, all_tasks)

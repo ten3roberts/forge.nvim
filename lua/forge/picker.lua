@@ -38,7 +38,7 @@ local function format_running_dots(count)
 	if count == 0 then
 		return ""
 	end
-	return string.rep("●", math.min(count, 8))
+	return string.rep("●", math.min(count, 8), " ")
 end
 
 ---Format job duration
@@ -100,12 +100,12 @@ local function build_picker_items(tasks)
 	local items = {}
 	local now = vim.loop.now()
 	for _, task in ipairs(tasks) do
-		-- Use task:get_jobs() for bundle-aware job lookup
+		-- Get jobs for running_count calculation only
+		-- Don't store job objects - they contain uv_timer_t userdata that can't be deepcopied
 		local jobs = task:get_jobs()
 		table.insert(items, {
 			text = task.name,
 			task = task,
-			jobs = jobs,
 			running_count = #vim.tbl_filter(function(j)
 				return j.running
 			end, jobs),
@@ -292,7 +292,6 @@ function M.pick_tasks(opts)
 				end,
 				stop = function(picker)
 					local items = picker:selected({ fallback = true })
-					picker:close()
 					if #items == 0 then
 						return
 					end
@@ -424,21 +423,52 @@ function M.pick_tasks(opts)
 						end
 					end
 				end,
+				persist = function(picker, item)
+					if not item then
+						return
+					end
+					local lib = require("forge.provider.library_provider")
+					local task = item.task
+
+					-- Only allow persisting one-off tasks (no provider)
+					if task.provider and task.provider ~= "" then
+						vim.notify("Forge: Only one-off tasks can be saved to library", vim.log.levels.WARN)
+						return
+					end
+
+					-- Check if name already exists in library
+					if lib.has_task(task.name) then
+						vim.notify(
+							"Forge: Task with name '" .. task.name .. "' already exists in library",
+							vim.log.levels.WARN
+						)
+						return
+					end
+
+					-- Save to library
+					if lib.save_task(task) then
+						vim.notify("Forge: Saved '" .. task.name .. "' to library", vim.log.levels.INFO)
+						picker:refresh()
+					else
+						vim.notify("Forge: Failed to save task to library", vim.log.levels.ERROR)
+					end
+				end,
 			},
-		win = {
-			input = {
-				keys = build_keys(picker_keymaps, {
-					restart = { action = "restart", desc = "Restart task" },
-					stop = { action = "stop", desc = "Stop all instances" },
-					jobs = { action = "jobs", desc = "Show jobs for task" },
-					edit = { action = "edit", desc = "Edit task" },
-					preview = { action = "preview_float", desc = "Preview terminal" },
-					background = { action = "run_background", desc = "Run in background" },
-					tab = { action = "run_tab", desc = "Run/focus in tab" },
-					split = { action = "run_split", desc = "Run/focus in split" },
-				}),
+			win = {
+				input = {
+					keys = build_keys(picker_keymaps, {
+						restart = { action = "restart", desc = "Restart task" },
+						stop = { action = "stop", desc = "Stop all instances" },
+						jobs = { action = "jobs", desc = "Show jobs for task" },
+						edit = { action = "edit", desc = "Edit task" },
+						preview = { action = "preview_float", desc = "Preview terminal" },
+						background = { action = "run_background", desc = "Run in background" },
+						tab = { action = "run_tab", desc = "Run/focus in tab" },
+						split = { action = "run_split", desc = "Run/focus in split" },
+						persist = { action = "persist", desc = "Save to library" },
+					}),
+				},
 			},
-		},
 		})
 	end)
 end
@@ -520,7 +550,6 @@ local function pick_jobs_impl(opts)
 		end,
 		actions = {
 			stop = function(picker, item)
-				picker:close()
 				if not item then
 					return
 				end
@@ -558,6 +587,35 @@ local function pick_jobs_impl(opts)
 				vim.notify("Forge: Dismissed " .. name, vim.log.levels.INFO)
 				picker:refresh()
 			end,
+			persist = function(picker, item)
+				if not item then
+					return
+				end
+				local lib = require("forge.provider.library_provider")
+				local task = item.job.task
+
+				-- Only allow persisting one-off tasks (no provider)
+				if task.provider and task.provider ~= "" then
+					vim.notify("Forge: Only one-off tasks can be saved to library", vim.log.levels.WARN)
+					return
+				end
+
+				-- Check if name already exists in library
+				if lib.has_task(task.name) then
+					vim.notify(
+						"Forge: Task with name '" .. task.name .. "' already exists in library",
+						vim.log.levels.WARN
+					)
+					return
+				end
+
+				-- Save to library
+				if lib.save_task(task) then
+					vim.notify("Forge: Saved '" .. task.name .. "' to library", vim.log.levels.INFO)
+				else
+					vim.notify("Forge: Failed to save task to library", vim.log.levels.ERROR)
+				end
+			end,
 		},
 		win = {
 			input = {
@@ -566,6 +624,7 @@ local function pick_jobs_impl(opts)
 					restart = { action = "restart", desc = "Restart job" },
 					preview = { action = "preview_float", desc = "Preview terminal" },
 					dismiss = { action = "dismiss", desc = "Dismiss completed job" },
+					persist = { action = "persist", desc = "Save to library" },
 				}),
 			},
 		},
