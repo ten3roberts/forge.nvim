@@ -492,14 +492,11 @@ function M.report(msg, level)
 end
 
 ---Async wrapper using jobstart (yields in plenary async context)
----@async
 ---@param cmd string[]
 ---@param opts? { cwd?: string }
----@return { code: number, stdout: string, stderr: string }
-function M.system_async(cmd, opts)
+---@param callback fun(result: { code: number, stdout: string, stderr: string })
+local function system_async_cb(cmd, opts, callback)
 	opts = opts or {}
-
-	local tx, rx = async.control.channel.oneshot()
 
 	local stdout_chunks = {}
 	local stderr_chunks = {}
@@ -509,21 +506,26 @@ function M.system_async(cmd, opts)
 		stderr_buffered = true,
 		on_stdout = function(_, data)
 			if data then
-				table.insert(stdout_chunks, table.concat(data, "\n"))
+				for _, line in ipairs(data) do
+					table.insert(stdout_chunks, line)
+				end
 			end
 		end,
 		on_stderr = function(_, data)
 			if data then
-				table.insert(stderr_chunks, table.concat(data, "\n"))
+				for _, line in ipairs(data) do
+					table.insert(stderr_chunks, line)
+				end
 			end
 		end,
 		on_exit = function(_, code)
 			vim.schedule(function()
-				tx({
+				local result = {
 					code = code,
-					stdout = table.concat(stdout_chunks, ""),
-					stderr = table.concat(stderr_chunks, ""),
-				})
+					stdout = table.concat(stdout_chunks, "\n"),
+					stderr = table.concat(stderr_chunks, "\n"),
+				}
+				callback(result)
 			end)
 		end,
 	}
@@ -534,18 +536,21 @@ function M.system_async(cmd, opts)
 
 	local job_id = vim.fn.jobstart(cmd, job_opts)
 	if job_id <= 0 then
-		-- Job failed to start
 		vim.schedule(function()
-			tx({
+			callback({
 				code = -1,
 				stdout = "",
 				stderr = job_id == 0 and "Invalid command" or "Command not executable",
 			})
 		end)
 	end
-
-	return rx()
 end
+
+---@async
+---@param cmd string[]
+---@param opts? { cwd?: string }
+---@return { code: number, stdout: string, stderr: string }
+M.system_async = async.wrap(system_async_cb, 3)
 
 function M.report_error(msg)
 	M.report(msg, vim.log.levels.ERROR)
