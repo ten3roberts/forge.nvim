@@ -38,18 +38,33 @@ local function truncate(str, max_len)
 	return str:sub(1, max_len - 1) .. "…"
 end
 
----Convert opencode session to task
+-- Base task name constant
+local BASE_TASK_NAME = "opencode"
+
+---Convert opencode session to alias task
 ---@param session table
 ---@return Task
-local function session_to_task(session)
+local function session_to_alias(session)
 	local title = session.title
 	if not title or title == "" then
 		title = session.id
 	end
 	return Task.create({
+		type = "alias",
 		name = "opencode " .. truncate(title, 50),
 		shortname = "opencode",
-		command = { "opencode", "-s", session.id },
+		target = BASE_TASK_NAME,
+		args = { "-s", session.id },
+	})
+end
+
+---Create the base opencode task
+---@return Task
+local function create_base_task()
+	return Task.create({
+		name = BASE_TASK_NAME,
+		shortname = "opencode",
+		command = { "opencode" },
 		terminal = { kind = "tab" },
 	})
 end
@@ -120,6 +135,10 @@ function M.load_tasks()
 	local sessions = get_sessions(cwd)
 
 	local tasks = {}
+
+	-- Add base task first (required for aliases to resolve)
+	table.insert(tasks, create_base_task())
+
 	local count = 0
 	local max_sessions = 5
 
@@ -132,19 +151,19 @@ function M.load_tasks()
 		end
 	end
 
-	-- Reverse order so most recent appears last (before "new")
+	-- Add session aliases (reversed so most recent appears last)
 	for i = #matching, 1, -1 do
-		table.insert(tasks, session_to_task(matching[i]))
+		table.insert(tasks, session_to_alias(matching[i]))
 	end
 
-	-- Always add "new session" task at the end
+	-- Add "new" alias at the end (no args, just runs base opencode)
 	table.insert(
 		tasks,
 		Task.create({
+			type = "alias",
 			name = "opencode new",
 			shortname = "opencode",
-			command = { "opencode" },
-			terminal = { kind = "tab" },
+			target = BASE_TASK_NAME,
 		})
 	)
 

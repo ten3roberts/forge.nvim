@@ -15,6 +15,7 @@ local Task = require("stew.task")
 ---@field processors? Processor[]
 ---@field quickfix? QuickfixConfig
 ---@field job_dispose_timeout? number seconds before completed jobs are disposed (default 300)
+---@field term? StewTermConfig toggle terminal configuration
 
 ---@type StewConfig
 local default_config = {
@@ -177,6 +178,11 @@ function M.setup(opts)
 	setup_highlights()
 	setup_commands()
 	setup_keymaps()
+
+	-- Setup term module
+	local term = require("stew.term")
+	term.setup(config.term)
+	term.setup_command()
 end
 
 ---Get current configuration
@@ -349,6 +355,28 @@ function M.edit_task(task)
 			end,
 		})
 	end
+end
+
+-- Term API (toggle terminal)
+
+---Toggle terminal by number
+---@param nr? number Terminal number (default 0)
+---@param opts? ToggleTermOpts
+function M.toggle_term(nr, opts)
+	require("stew.term").toggle(nr, opts)
+end
+
+---Hide terminal by number
+---@param nr? number Terminal number (default 0)
+function M.hide_term(nr)
+	require("stew.term").hide(nr)
+end
+
+---Send command to terminal
+---@param nr? number|string Terminal number (default 0), or command if string
+---@param cmd? string Command to send
+function M.send_to_term(nr, cmd)
+	require("stew.term").send(nr, cmd)
 end
 
 return M

@@ -1,4 +1,4 @@
----@alias TaskType "command" | "bundle"
+---@alias TaskType "command" | "bundle" | "alias"
 
 ---@class Task
 ---@field name string
@@ -25,6 +25,9 @@ function M.create(o)
 	elseif task_type == "bundle" then
 		local BundleTask = require("stew.task.bundle")
 		return BundleTask.create(o)
+	elseif task_type == "alias" then
+		local AliasTask = require("stew.task.alias")
+		return AliasTask.create(o)
 	else
 		error("Unknown task type: " .. tostring(task_type))
 	end
@@ -41,6 +44,9 @@ function M.deserialize(o)
 	elseif task_type == "bundle" then
 		local BundleTask = require("stew.task.bundle")
 		return BundleTask.deserialize(o)
+	elseif task_type == "alias" then
+		-- AliasTask is provider-only, not serialized
+		error("AliasTask cannot be deserialized")
 	else
 		error("Unknown task type: " .. tostring(task_type))
 	end

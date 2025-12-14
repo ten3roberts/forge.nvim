@@ -5,6 +5,7 @@ local joblist = require("stew.job_list")
 ---@field shortname? string
 ---@field type "command"
 ---@field command string|string[]
+---@field args? string[] additional arguments appended to command
 ---@field cwd? string
 ---@field env? table<string, string>
 ---@field terminal? TermConfig
@@ -27,6 +28,7 @@ function CommandTask:serialize()
 		name = self.name,
 		shortname = self.shortname,
 		command = self.command,
+		args = self.args,
 		cwd = self.cwd,
 		env = self.env,
 		terminal = self.terminal,
@@ -42,6 +44,7 @@ function CommandTask.deserialize(o)
 		name = o.name,
 		shortname = o.shortname,
 		command = o.command,
+		args = o.args,
 		cwd = o.cwd,
 		env = o.env,
 		terminal = o.terminal,

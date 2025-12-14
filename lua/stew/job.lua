@@ -179,7 +179,19 @@ function Job:_do_start()
 			opts.env = self.task.env
 		end
 
-		local jobnr = fn.jobstart(self.task.command, opts)
+		-- Build final command with args
+		local cmd = self.task.command
+		if self.task.args and #self.task.args > 0 then
+			-- Convert string command to table if needed
+			if type(cmd) == "string" then
+				cmd = { cmd }
+			else
+				cmd = vim.list_slice(cmd, 1, #cmd) -- shallow copy
+			end
+			vim.list_extend(cmd, self.task.args)
+		end
+
+		local jobnr = fn.jobstart(cmd, opts)
 		self.jobnr = jobnr
 	end)
 end
