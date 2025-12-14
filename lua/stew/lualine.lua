@@ -22,6 +22,7 @@ end
 
 ---Lualine component showing running/completed jobs
 ---Groups jobs by shortname, showing count indicators for multiples
+---Colors each group based on recent activity (green if active, gray if idle)
 ---@return table lualine component
 function M.jobs()
 	return {
@@ -31,48 +32,55 @@ function M.jobs()
 				return ""
 			end
 
-			-- Group jobs by display name (shortname)
+			-- Group jobs by display name (shortname), tracking activity per-job
 			local groups = {}
 			local group_order = {}
 			for _, job in ipairs(jobs) do
 				local name = get_display_name(job)
 				if not groups[name] then
-					groups[name] = { running = 0, success = 0, failed = 0 }
+					groups[name] = { jobs = {} }
 					table.insert(group_order, name)
 				end
-				if job.running then
-					groups[name].running = groups[name].running + 1
-				elseif job.exitCode == 0 then
-					groups[name].success = groups[name].success + 1
-				else
-					groups[name].failed = groups[name].failed + 1
-				end
+				table.insert(groups[name].jobs, job)
 			end
 
-			-- Build display parts
+			-- Build display parts with inline highlights
 			local parts = {}
 			for _, name in ipairs(group_order) do
 				local g = groups[name]
+
+				-- Check if any job in this group has recent activity
+				local has_activity = false
+				for _, job in ipairs(g.jobs) do
+					if job:has_recent_activity() then
+						has_activity = true
+						break
+					end
+				end
+
+				-- Build indicators for this group
 				local indicators = {}
-
-				-- Show running indicators
-				if g.running > 0 then
-					table.insert(indicators, string.rep("●", g.running))
-				end
-				-- Show success indicators
-				if g.success > 0 then
-					table.insert(indicators, string.rep("✓", g.success))
-				end
-				-- Show failed indicators
-				if g.failed > 0 then
-					table.insert(indicators, string.rep("✗", g.failed))
+				for _, job in ipairs(g.jobs) do
+					if job.running then
+						table.insert(indicators, "●")
+					elseif job.exitCode == 0 then
+						table.insert(indicators, "✓")
+					else
+						table.insert(indicators, "✗")
+					end
 				end
 
+				-- Build the display text for this group
+				local text
 				if #indicators > 0 then
-					table.insert(parts, name .. " " .. table.concat(indicators, ""))
+					text = name .. " " .. table.concat(indicators, "")
 				else
-					table.insert(parts, name)
+					text = name
 				end
+
+				-- Wrap with appropriate highlight
+				local hl = has_activity and "StewActive" or "StatusLine"
+				table.insert(parts, string.format("%%#%s#%s%%*", hl, text))
 			end
 
 			return table.concat(parts, " · ")
@@ -80,7 +88,6 @@ function M.jobs()
 		cond = function()
 			return #joblist.get_jobs() > 0
 		end,
-		color = "StewRunning",
 	}
 end
 

@@ -12,10 +12,12 @@ local frecency = require("stew.frecency")
 ---@field running boolean
 ---@field exitCode number|nil
 ---@field started_at number
+---@field last_output_at number
 ---@field output_lines string[]
 ---@field processor_results ProcessorResult[]
 ---@field disposal_timer uv_timer_t|nil
 ---@field disposed boolean
+---@field activity_autocmd number|nil
 local Job = {}
 Job.__index = Job
 
@@ -30,10 +32,12 @@ function Job.create(task)
 		running = false,
 		exitCode = nil,
 		started_at = 0,
+		last_output_at = 0,
 		output_lines = {},
 		processor_results = {},
 		disposal_timer = nil,
 		disposed = false,
+		activity_autocmd = nil,
 	}, Job)
 end
 
@@ -194,6 +198,15 @@ function Job:start(old_job)
 	local termbuf = api.nvim_create_buf(false, true)
 	self.termbuf = termbuf
 	self.started_at = vim.loop.now()
+	self.last_output_at = self.started_at
+
+	-- Setup autocommand to track terminal output activity
+	self.activity_autocmd = api.nvim_create_autocmd("TextChangedT", {
+		buffer = termbuf,
+		callback = function()
+			self.last_output_at = vim.loop.now()
+		end,
+	})
 
 	-- Record frecency for this task
 	frecency.record_use(self.task.name)
@@ -246,6 +259,12 @@ function Job:dispose()
 		self.disposal_timer = nil
 	end
 
+	-- Clean up activity tracking autocommand
+	if self.activity_autocmd then
+		pcall(api.nvim_del_autocmd, self.activity_autocmd)
+		self.activity_autocmd = nil
+	end
+
 	-- Remove from joblist
 	joblist.remove_job(self)
 
@@ -256,6 +275,15 @@ function Job:dispose()
 			api.nvim_buf_delete(self.termbuf, { force = true })
 		end
 	end
+end
+
+---Check if job has recent output activity
+---@param threshold_ms number|nil threshold in milliseconds (default 5000)
+---@return boolean
+function Job:has_recent_activity(threshold_ms)
+	threshold_ms = threshold_ms or 5000
+	local now = vim.loop.now()
+	return (now - self.last_output_at) < threshold_ms
 end
 
 local function resolve_size(size, parent_size)

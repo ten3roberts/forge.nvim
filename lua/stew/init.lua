@@ -19,9 +19,9 @@ local Task = require("stew.task")
 ---@type StewConfig
 local default_config = {
 	providers = {
-		require("stew.provider.lsp.cargo"),
 		require("stew.provider.just"),
 		require("stew.provider.npm"),
+		require("stew.provider.lsp.cargo"),
 		require("stew.provider.opencode"),
 	},
 	terminal = {
@@ -54,6 +54,9 @@ local function setup_highlights()
 	vim.api.nvim_set_hl(0, "StewRunning", { link = "DiagnosticSignHint", default = true })
 	vim.api.nvim_set_hl(0, "StewSuccess", { link = "DiagnosticOk", default = true })
 	vim.api.nvim_set_hl(0, "StewFailed", { link = "DiagnosticError", default = true })
+
+	-- Lualine activity highlights
+	vim.api.nvim_set_hl(0, "StewActive", { link = "DiagnosticOk", default = true })
 
 	-- Form highlights
 	vim.api.nvim_set_hl(0, "StewFormLabel", { link = "Comment", default = true })

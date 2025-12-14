@@ -16,6 +16,17 @@ local cache = {
 }
 local CACHE_TTL_MS = 5 * 60 * 1000 -- 5 minutes
 
+---Log time taken for a section (debug only)
+---@param name string
+---@param fn fun(): any
+---@return any
+local function timed(name, fn)
+	local start = vim.loop.now()
+	local result = fn()
+	util.debug(string.format("%s: %dms", name, vim.loop.now() - start))
+	return result
+end
+
 ---Truncate string to max length with ellipsis
 ---@param str string
 ---@param max_len number
@@ -47,28 +58,30 @@ function M.init()
 	-- No initialization needed
 end
 
----Fetch sessions from opencode CLI (async)
----@async
+---Fetch sessions from opencode CLI
 ---@return table[]|nil
 local function fetch_sessions()
-	local result = util.system_async({ "opencode", "session", "list", "--format", "json", "-n", "25" })
+	return timed("opencode: fetch sessions", function()
+		-- Use vim.system with :wait() for synchronous execution
+		local result = vim.system({ "opencode", "session", "list", "--format", "json", "-n", "25" }, { text = true })
+			:wait(5000)
 
-	if result.code ~= 0 then
-		util.debug("opencode: session list failed: " .. (result.stderr or ""))
-		return nil
-	end
+		if result.code ~= 0 then
+			util.debug("opencode: session list failed: " .. (result.stderr or ""))
+			return nil
+		end
 
-	local ok, sessions = pcall(vim.json.decode, result.stdout)
-	if not ok or not sessions then
-		util.debug("opencode: failed to parse sessions JSON")
-		return nil
-	end
+		local ok, sessions = pcall(vim.json.decode, result.stdout or "")
+		if not ok or not sessions then
+			util.debug("opencode: failed to parse sessions JSON")
+			return nil
+		end
 
-	return sessions
+		return sessions
+	end)
 end
 
 ---Get sessions, using cache if valid
----@async
 ---@param cwd string
 ---@return table[]
 local function get_sessions(cwd)
@@ -93,9 +106,10 @@ local function get_sessions(cwd)
 end
 
 ---Load tasks from opencode sessions
----@async
 ---@return Task[]
 function M.load_tasks()
+	util.debug("Fetching opencode sessions")
+
 	-- Check if opencode is available
 	if vim.fn.executable("opencode") == 0 then
 		util.debug("opencode: executable not found")

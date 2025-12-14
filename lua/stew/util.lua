@@ -507,11 +507,18 @@ function M.system_async(cmd, opts)
 		vim.schedule(function()
 			-- Extract plain data to avoid userdata in SystemCompleted object
 			-- which causes "Cannot deepcopy object of type userdata" errors in plenary.async
+			-- Use tonumber/tostring to ensure we have plain Lua values, not userdata references
+			local code = result.code
+			local stdout = result.stdout
+			local stderr = result.stderr
+			local signal = result.signal
+
+			-- Force plain Lua types to avoid any userdata contamination
 			tx({
-				code = result.code,
-				stdout = result.stdout,
-				stderr = result.stderr,
-				signal = result.signal,
+				code = code and tonumber(code) or nil,
+				stdout = stdout and tostring(stdout) or nil,
+				stderr = stderr and tostring(stderr) or nil,
+				signal = signal and tonumber(signal) or nil,
 			})
 		end)
 	end)
