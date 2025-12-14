@@ -1,6 +1,5 @@
 local M = {}
 local async = require("plenary.async")
-local fn = vim.fn
 
 function M.format_time(ms)
 	local d, h, m, s = 0, 0, 0, 0
@@ -31,87 +30,6 @@ function M.format_time(ms)
 	end
 
 	return table.concat(t, " ")
-end
-
-function M.get_compiler(cmd)
-	local rtp = vim.o.rtp
-	for part in cmd:gmatch("%w*") do
-		local compiler = fn.findfile("compiler/" .. part .. ".vim", rtp)
-		if compiler ~= "" then
-			return part
-		end
-	end
-end
-
----@param title string
----@param compiler string|nil
----@param data string[]
----@param open boolean|nil
-function M.vim_qf(title, compiler, data, open)
-	if not open then
-		vim.fn.setqflist({}, "r", { items = {} })
-		vim.cmd("cclose")
-		return
-	end
-
-	local old_c = vim.b.current_compiler
-
-	local old_efm = vim.opt.efm
-
-	local old_makeprg = vim.o.makeprg
-
-	if compiler ~= nil then
-		vim.cmd("compiler! " .. compiler)
-	end
-
-	if #data == 1 and data[1] == "" then
-		return
-	end
-
-	vim.fn.setqflist({}, "r", { title = title, lines = data })
-	vim.cmd("copen | wincmd p")
-
-	vim.b.current_compiler = old_c
-	vim.opt.efm = old_efm
-	vim.o.makeprg = old_makeprg
-	if old_c ~= nil then
-		vim.cmd("compiler " .. old_c)
-	end
-end
-
----@param title string
----@param compiler string|nil
----@param data string[]
----@param open boolean|nil
-function M.nvim_qf(title, compiler, data, open)
-	if compiler ~= nil then
-		vim.cmd("compiler! " .. compiler)
-	end
-
-	if #data == 1 and data[1] == "" then
-		return
-	end
-
-	require("qf").set("c", {
-		title = title,
-		compiler = compiler,
-		lines = data,
-		save = true,
-		open = open,
-	})
-end
-
-local has_qf = pcall(require, "qf")
-
-if has_qf then
-	M.qf = M.nvim_qf
-else
-	M.qf = M.vim_qf
-end
-
-function M.notify(data, cmd)
-	local s = table.concat(data, "\n")
-	vim.notify(string.format("%q:\n%s", cmd, s))
 end
 
 local uv = vim.loop
@@ -185,23 +103,25 @@ function M.write_file(path, data, callback)
 	end)
 end
 
+---@async
+---@param path string
+---@param data string
+---@return string|nil error
 function M.write_file_async(path, data)
-	local err, fd = async.uv.fs_open(path, "w", 438)
-	assert(not err, err)
-	if err then
-		return err
+	local open_err, fd = async.uv.fs_open(path, "w", 438)
+	if open_err then
+		return open_err
 	end
 
-	local err
-	async.uv.fs_write(fd, data, 0)
-	if err then
-		return err
+	local write_err = async.uv.fs_write(fd, data, 0)
+	if write_err then
+		async.uv.fs_close(fd)
+		return write_err
 	end
 
-	local err = async.uv.fs_close(fd)
-
-	if err then
-		return err
+	local close_err = async.uv.fs_close(fd)
+	if close_err then
+		return close_err
 	end
 end
 
@@ -344,51 +264,6 @@ function M.scroll_to_end(win)
 		end
 	end
 	vim.api.nvim_win_set_cursor(win, { lnum, vim.api.nvim_strwidth(last_line) })
-end
-
----@class Position
----@field bufnr number
----@field lnum number
----@field col number
-
----@param a Position
----@param b Position
----@return number
-function M.compare_pos(a, b)
-	if a.bufnr < b.bufnr then
-		return -1
-	end
-	if a.bufnr > b.bufnr then
-		return 1
-	end
-
-	if a.lnum < b.lnum then
-		return -1
-	end
-	if a.lnum > b.lnum then
-		return 1
-	end
-
-	if a.col < b.col then
-		return -1
-	end
-	if a.col > b.col then
-		return 1
-	end
-
-	return 0
-end
-
---- Returns the cursor position
----@return Position
-function M.get_position()
-	local pos = fn.getpos(".")
-
-	return {
-		bufnr = vim.api.nvim_get_current_buf(),
-		lnum = pos[2],
-		col = pos[3],
-	}
 end
 
 ---@class Throttle

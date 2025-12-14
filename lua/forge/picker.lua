@@ -394,25 +394,18 @@ function M.pick_tasks(opts)
 	end)
 end
 
----Pick jobs (optionally filtered by task name)
----@param task_name? string
-function M.pick_jobs(task_name)
+---Internal: Core jobs picker implementation
+---@param opts { jobs: Job[], title: string, empty_msg: string }
+local function pick_jobs_impl(opts)
 	local ok, Snacks = pcall(require, "snacks")
 	if not ok then
 		vim.notify("Forge: snacks.nvim is required for the picker", vim.log.levels.ERROR)
 		return
 	end
 
-	local jobs
-	if task_name then
-		jobs = joblist.find_by_task(task_name)
-	else
-		jobs = joblist.get_jobs()
-	end
-
+	local jobs = opts.jobs
 	if #jobs == 0 then
-		local msg = task_name and ("No jobs for task: " .. task_name) or "No running jobs"
-		vim.notify("Forge: " .. msg, vim.log.levels.WARN)
+		vim.notify("Forge: " .. opts.empty_msg, vim.log.levels.WARN)
 		return
 	end
 
@@ -435,10 +428,8 @@ function M.pick_jobs(task_name)
 		})
 	end
 
-	local title = task_name and ("Forge Jobs (" .. task_name .. ")") or "Forge Jobs"
-
 	Snacks.picker.pick({
-		source = title,
+		source = opts.title,
 		items = items,
 		layout = select_layout,
 		preview = function(ctx)
@@ -529,132 +520,24 @@ function M.pick_jobs(task_name)
 	})
 end
 
+---Pick jobs (optionally filtered by task name)
+---@param task_name? string
+function M.pick_jobs(task_name)
+	local jobs = task_name and joblist.find_by_task(task_name) or joblist.get_jobs()
+	pick_jobs_impl({
+		jobs = jobs,
+		title = task_name and ("Forge Jobs (" .. task_name .. ")") or "Forge Jobs",
+		empty_msg = task_name and ("No jobs for task: " .. task_name) or "No running jobs",
+	})
+end
+
 ---Pick jobs for a specific task (bundle-aware)
 ---@param task Task
 function M.pick_jobs_for_task(task)
-	local ok, Snacks = pcall(require, "snacks")
-	if not ok then
-		vim.notify("Forge: snacks.nvim is required for the picker", vim.log.levels.ERROR)
-		return
-	end
-
-	local jobs = task:get_jobs()
-
-	if #jobs == 0 then
-		vim.notify("Forge: No jobs for task: " .. task.name, vim.log.levels.WARN)
-		return
-	end
-
-	-- Sort by started_at descending (newest first)
-	table.sort(jobs, function(a, b)
-		return a.started_at > b.started_at
-	end)
-
-	-- Build items with instance numbers per task
-	local task_counts = {}
-	local items = {}
-	for _, job in ipairs(jobs) do
-		task_counts[job.task.name] = (task_counts[job.task.name] or 0) + 1
-		local instance_num = task_counts[job.task.name]
-
-		table.insert(items, {
-			text = job.task.name,
-			job = job,
-			instance = instance_num,
-		})
-	end
-
-	local title = "Forge Jobs (" .. task.name .. ")"
-
-	Snacks.picker.pick({
-		source = title,
-		items = items,
-		layout = select_layout,
-		preview = function(ctx)
-			local item = ctx.item
-			if not item then
-				return
-			end
-			local cmd = item.job.task.command
-			if type(cmd) == "table" then
-				cmd = table.concat(cmd, " ")
-			end
-			local lines = { cmd }
-			if item.job.task.cwd then
-				table.insert(lines, "cwd: " .. item.job.task.cwd)
-			end
-			ctx.preview:set_lines(lines)
-		end,
-		format = function(item, _)
-			local status, hl = format_job_status(item.job)
-			local duration = format_duration(item.job)
-
-			return {
-				{ item.text .. " #" .. item.instance },
-				{ "  " },
-				{ status, hl },
-				{ "  " },
-				{ duration, "Comment" },
-			}
-		end,
-		confirm = function(picker, item)
-			picker:close()
-			if not item then
-				return
-			end
-			item.job:open_terminal()
-		end,
-		actions = {
-			stop = function(picker, item)
-				picker:close()
-				if not item then
-					return
-				end
-				item.job:stop()
-				vim.notify("Forge: Stopped job " .. item.text .. " #" .. item.instance, vim.log.levels.INFO)
-			end,
-			restart = function(picker, item)
-				picker:close()
-				if not item then
-					return
-				end
-				-- Stop this job, start new instance (reuses window)
-				item.job:stop()
-				local new_job = item.job.task:job()
-				new_job:start(item.job)
-				new_job:open_terminal()
-			end,
-			preview_float = function(picker, item)
-				if not item then
-					return
-				end
-				picker:close()
-				item.job:open_terminal(float_config)
-			end,
-			dismiss = function(picker, item)
-				if not item then
-					return
-				end
-				if item.job.running then
-					vim.notify("Forge: Cannot dismiss running job", vim.log.levels.WARN)
-					return
-				end
-				local name = item.text .. " #" .. item.instance
-				item.job:dispose()
-				vim.notify("Forge: Dismissed " .. name, vim.log.levels.INFO)
-				picker:refresh()
-			end,
-		},
-		win = {
-			input = {
-				keys = {
-					["<C-x>"] = { "stop", mode = { "i", "n" }, desc = "Stop job" },
-					["<C-r>"] = { "restart", mode = { "i", "n" }, desc = "Restart job" },
-					["<C-f>"] = { "preview_float", mode = { "i", "n" }, desc = "Preview terminal" },
-					["<C-d>"] = { "dismiss", mode = { "i", "n" }, desc = "Dismiss completed job" },
-				},
-			},
-		},
+	pick_jobs_impl({
+		jobs = task:get_jobs(),
+		title = "Forge Jobs (" .. task.name .. ")",
+		empty_msg = "No jobs for task: " .. task.name,
 	})
 end
 

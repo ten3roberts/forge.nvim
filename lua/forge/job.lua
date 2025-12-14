@@ -129,7 +129,13 @@ function Job:_populate_quickfix()
 			end
 		end
 		if has_errors then
-			vim.cmd("copen")
+			-- Use trouble.nvim if available, otherwise fall back to built-in
+			local has_trouble, trouble = pcall(require, "trouble")
+			if has_trouble then
+				trouble.open("qflist")
+			else
+				vim.cmd("copen")
+			end
 		end
 	end
 end
