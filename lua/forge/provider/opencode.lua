@@ -5,8 +5,8 @@ local M = {
 	icon = "",
 }
 
-local Task = require("stew.task")
-local util = require("stew.util")
+local Task = require("forge.task")
+local util = require("forge.util")
 
 -- Cache for sessions per cwd
 local cache = {
@@ -16,16 +16,6 @@ local cache = {
 }
 local CACHE_TTL_MS = 5 * 60 * 1000 -- 5 minutes
 
----Log time taken for a section (debug only)
----@param name string
----@param fn fun(): any
----@return any
-local function timed(name, fn)
-	local start = vim.loop.now()
-	local result = fn()
-	util.debug(string.format("%s: %dms", name, vim.loop.now() - start))
-	return result
-end
 
 ---Truncate string to max length with ellipsis
 ---@param str string
@@ -74,26 +64,30 @@ function M.init()
 end
 
 ---Fetch sessions from opencode CLI
+---@async
 ---@return table[]|nil
 local function fetch_sessions()
-	return timed("opencode: fetch sessions", function()
-		-- Use vim.system with :wait() for synchronous execution
-		local result = vim.system({ "opencode", "session", "list", "--format", "json", "-n", "25" }, { text = true })
-			:wait(5000)
+	return util.timed("opencode: fetch sessions", function()
+		local result = util.timed("opencode: system call", function()
+			return util.system_async({ "opencode", "session", "list", "--format", "json", "-n", "25" })
+		end, 500)
 
 		if result.code ~= 0 then
 			util.debug("opencode: session list failed: " .. (result.stderr or ""))
 			return nil
 		end
 
-		local ok, sessions = pcall(vim.json.decode, result.stdout or "")
-		if not ok or not sessions then
-			util.debug("opencode: failed to parse sessions JSON")
-			return nil
-		end
+		local sessions = util.timed("opencode: parse json", function()
+			local ok, data = pcall(vim.json.decode, result.stdout or "")
+			if not ok or not data then
+				util.debug("opencode: failed to parse sessions JSON")
+				return nil
+			end
+			return data
+		end)
 
 		return sessions
-	end)
+	end, 1000)
 end
 
 ---Get sessions, using cache if valid
@@ -155,17 +149,6 @@ function M.load_tasks()
 	for i = #matching, 1, -1 do
 		table.insert(tasks, session_to_alias(matching[i]))
 	end
-
-	-- Add "new" alias at the end (no args, just runs base opencode)
-	table.insert(
-		tasks,
-		Task.create({
-			type = "alias",
-			name = "opencode new",
-			shortname = "opencode",
-			target = BASE_TASK_NAME,
-		})
-	)
 
 	return tasks
 end

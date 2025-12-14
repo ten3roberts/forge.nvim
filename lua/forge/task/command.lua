@@ -1,4 +1,4 @@
-local joblist = require("stew.job_list")
+local joblist = require("forge.job_list")
 
 ---@class CommandTask
 ---@field name string
@@ -56,7 +56,7 @@ end
 ---Creates a job from the task without starting it
 ---@return Job
 function CommandTask:job()
-	local job = require("stew.job")
+	local job = require("forge.job")
 	return job.create(self)
 end
 

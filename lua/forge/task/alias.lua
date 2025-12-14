@@ -1,4 +1,4 @@
-local joblist = require("stew.job_list")
+local joblist = require("forge.job_list")
 
 ---@class AliasTask
 ---@field name string
@@ -23,8 +23,8 @@ end
 ---@return CommandTask
 ---@private
 function AliasTask:_resolve_target()
-	local stew = require("stew")
-	local target = stew.find_task(self.target)
+	local forge = require("forge")
+	local target = forge.find_task(self.target)
 
 	if not target then
 		error("Alias '" .. self.name .. "': target task not found: " .. self.target)
@@ -41,7 +41,7 @@ end
 ---@return CommandTask
 ---@private
 function AliasTask:_create_merged_task()
-	local CommandTask = require("stew.task.command")
+	local CommandTask = require("forge.task.command")
 	local target = self:_resolve_target()
 
 	-- Concatenate args: target args first, then alias args

@@ -1,16 +1,16 @@
 local api = vim.api
 local fn = vim.fn
-local CommandTask = require("stew.task.command")
-local joblist = require("stew.job_list")
+local CommandTask = require("forge.task.command")
+local joblist = require("forge.job_list")
 
 local M = {}
 
----@class StewTermConfig
+---@class ForgeTermConfig
 ---@field auto_insert? boolean Enter insert mode when opening terminal (default false)
 ---@field float? TermConfig Float terminal config
 ---@field split? TermConfig Split terminal config (used for smart split)
 
----@type StewTermConfig
+---@type ForgeTermConfig
 local default_config = {
 	auto_insert = false,
 	float = {
@@ -26,7 +26,7 @@ local default_config = {
 	},
 }
 
----@type StewTermConfig
+---@type ForgeTermConfig
 local config = vim.deepcopy(default_config)
 
 -- Internal registry for term tasks (not exposed to picker)
@@ -34,16 +34,16 @@ local config = vim.deepcopy(default_config)
 local term_tasks = {}
 
 -- Internal task name prefix
-local TASK_PREFIX = "stew:term:"
+local TASK_PREFIX = "forge:term:"
 
 ---Setup term module
----@param opts? StewTermConfig
+---@param opts? ForgeTermConfig
 function M.setup(opts)
 	config = vim.tbl_deep_extend("force", default_config, opts or {})
 end
 
 ---Get config
----@return StewTermConfig
+---@return ForgeTermConfig
 function M.get_config()
 	return config
 end
@@ -197,13 +197,13 @@ function M.send(nr, cmd)
 	if job and job.jobnr and job.running then
 		fn.chansend(job.jobnr, cmd .. "\n")
 	else
-		vim.notify("StewTerm: Terminal " .. nr .. " is not running", vim.log.levels.WARN)
+		vim.notify("ForgeTerm: Terminal " .. nr .. " is not running", vim.log.levels.WARN)
 	end
 end
 
----Setup StewTerm user command
+---Setup ForgeTerm user command
 function M.setup_command()
-	api.nvim_create_user_command("StewTerm", function(opts)
+	api.nvim_create_user_command("ForgeTerm", function(opts)
 		local args = opts.fargs
 		local nr = 0
 		local cmd = nil
@@ -235,7 +235,7 @@ function M.setup_command()
 		end
 	end, {
 		nargs = "*",
-		desc = "Toggle StewTerm terminal",
+		desc = "Toggle ForgeTerm terminal",
 	})
 end
 

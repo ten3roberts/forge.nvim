@@ -1,5 +1,5 @@
 local async = require("plenary.async")
-local util = require("stew.util")
+local util = require("forge.util")
 
 ---@class Provider
 ---@field name string|nil
@@ -31,8 +31,8 @@ end
 
 ---@param providers Provider[]|nil
 function M.setup(providers)
-	-- Always register library_provider first (for .stew.json persistence)
-	M.register_provider(require("stew.provider.library_provider"))
+	-- Always register library_provider first (for .forge.json persistence)
+	M.register_provider(require("forge.provider.library_provider"))
 
 	-- Register user-provided providers
 	providers = providers or {}
@@ -106,26 +106,13 @@ function M.load_tasks_async()
 		return {}
 	end
 
-	-- Threshold for slow provider warning (ms)
-	local SLOW_THRESHOLD_MS = 500
-
 	-- Build list of async functions to run in parallel
 	local futures = {}
 	for _, provider in ipairs(M.providers) do
 		local name = provider_name(provider)
 		table.insert(futures, function()
 			util.debug(string.format("  Querying provider: %s", name))
-			local start_time = vim.loop.now()
 			local ok, tasks = pcall(provider.load_tasks)
-			local elapsed = vim.loop.now() - start_time
-
-			-- Warn if provider took too long
-			if elapsed > SLOW_THRESHOLD_MS then
-				vim.notify(
-					string.format("Stew: Provider '%s' took %.1fs to load", name, elapsed / 1000),
-					vim.log.levels.WARN
-				)
-			end
 
 			if ok and tasks then
 				util.debug(string.format("  Provider %s returned %d tasks", name, #tasks))

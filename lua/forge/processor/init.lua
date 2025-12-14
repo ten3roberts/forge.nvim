@@ -93,8 +93,8 @@ function M.setup(opts)
 	end
 
 	-- Register built-in processors
-	M.register(require("stew.processor.errorformat"))
-	M.register(require("stew.processor.cargo"))
+	M.register(require("forge.processor.errorformat"))
+	M.register(require("forge.processor.cargo"))
 
 	-- Register custom processors
 	if opts.processors then

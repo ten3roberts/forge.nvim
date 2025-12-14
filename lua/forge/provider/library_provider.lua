@@ -1,8 +1,8 @@
 local async = require("plenary.async")
-local util = require("stew.util")
-local Task = require("stew.task")
+local util = require("forge.util")
+local Task = require("forge.task")
 
-local TASKS_FILE = ".stew.json"
+local TASKS_FILE = ".forge.json"
 
 ---@class LibraryProvider : Provider
 ---@field tasks Task[]

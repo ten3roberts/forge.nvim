@@ -1,4 +1,4 @@
-# 🍲 Stew
+# Forge
 
-## Simple and Extensive Task Runner
+## Task Runner for Neovim
 

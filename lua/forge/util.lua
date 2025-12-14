@@ -488,40 +488,61 @@ end
 M.timeout = async.wrap(timeout_cb, 4)
 
 function M.report(msg, level)
-	vim.notify(msg, level or vim.log.levels.INFO, { title = "Stew.nvim" })
+	vim.notify(msg, level or vim.log.levels.INFO, { title = "Forge.nvim" })
 end
 
----Async wrapper for vim.system (yields in plenary async context)
+---Async wrapper using jobstart (yields in plenary async context)
 ---@async
 ---@param cmd string[]
----@param opts? table
+---@param opts? { cwd?: string }
 ---@return { code: number, stdout: string, stderr: string }
 function M.system_async(cmd, opts)
 	opts = opts or {}
-	opts.text = opts.text == nil and true or opts.text
 
 	local tx, rx = async.control.channel.oneshot()
 
-	vim.system(cmd, opts, function(result)
-		-- Must schedule to escape fast event context
-		vim.schedule(function()
-			-- Extract plain data to avoid userdata in SystemCompleted object
-			-- which causes "Cannot deepcopy object of type userdata" errors in plenary.async
-			-- Use tonumber/tostring to ensure we have plain Lua values, not userdata references
-			local code = result.code
-			local stdout = result.stdout
-			local stderr = result.stderr
-			local signal = result.signal
+	local stdout_chunks = {}
+	local stderr_chunks = {}
 
-			-- Force plain Lua types to avoid any userdata contamination
+	local job_opts = {
+		stdout_buffered = true,
+		stderr_buffered = true,
+		on_stdout = function(_, data)
+			if data then
+				table.insert(stdout_chunks, table.concat(data, "\n"))
+			end
+		end,
+		on_stderr = function(_, data)
+			if data then
+				table.insert(stderr_chunks, table.concat(data, "\n"))
+			end
+		end,
+		on_exit = function(_, code)
+			vim.schedule(function()
+				tx({
+					code = code,
+					stdout = table.concat(stdout_chunks, ""),
+					stderr = table.concat(stderr_chunks, ""),
+				})
+			end)
+		end,
+	}
+
+	if opts.cwd then
+		job_opts.cwd = opts.cwd
+	end
+
+	local job_id = vim.fn.jobstart(cmd, job_opts)
+	if job_id <= 0 then
+		-- Job failed to start
+		vim.schedule(function()
 			tx({
-				code = code and tonumber(code) or nil,
-				stdout = stdout and tostring(stdout) or nil,
-				stderr = stderr and tostring(stderr) or nil,
-				signal = signal and tonumber(signal) or nil,
+				code = -1,
+				stdout = "",
+				stderr = job_id == 0 and "Invalid command" or "Command not executable",
 			})
 		end)
-	end)
+	end
 
 	return rx()
 end
@@ -530,12 +551,34 @@ function M.report_error(msg)
 	M.report(msg, vim.log.levels.ERROR)
 end
 
----Debug log (only shows when vim.g.stew_debug is true)
+---Debug log (only shows when vim.g.forge_debug is true)
 ---@param msg string
 function M.debug(msg)
-	if vim.g.stew_debug then
-		vim.notify("[stew] " .. msg, vim.log.levels.INFO)
+	if vim.g.forge_debug then
+		vim.notify("[forge] " .. msg, vim.log.levels.INFO)
 	end
+end
+
+---Measure and log execution time for a function
+---Warns if execution exceeds threshold
+---@generic T
+---@param name string Label for the timing log
+---@param fn fun(): T Function to time
+---@param warn_ms? number Threshold in ms to trigger warning (default: 100)
+---@return T
+function M.timed(name, fn, warn_ms)
+	warn_ms = warn_ms or 100
+	local start = vim.loop.now()
+	local result = fn()
+	local elapsed = vim.loop.now() - start
+
+	if elapsed > warn_ms then
+		vim.notify(string.format("Forge: %s took %dms", name, elapsed), vim.log.levels.WARN)
+	else
+		M.debug(string.format("%s: %dms", name, elapsed))
+	end
+
+	return result
 end
 
 return M

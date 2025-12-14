@@ -1,17 +1,17 @@
---- Lualine component for stew.nvim
+--- Lualine component for forge.nvim
 --- Shows a quick list of running/completed jobs with status indicators
 ---
 --- Usage in lualine config:
----   local stew_lualine = require('stew.lualine')
+---   local forge_lualine = require('forge.lualine')
 ---   require('lualine').setup({
 ---     sections = {
----       lualine_x = { stew_lualine.jobs() }
+---       lualine_x = { forge_lualine.jobs() }
 ---     }
 ---   })
 
 local M = {}
 
-local joblist = require("stew.job_list")
+local joblist = require("forge.job_list")
 
 ---Get display name for a job (shortname or fallback to task name)
 ---@param job Job
@@ -79,7 +79,7 @@ function M.jobs()
 				end
 
 				-- Wrap with appropriate highlight
-				local hl = has_activity and "StewActive" or "StatusLine"
+				local hl = has_activity and "ForgeActive" or "StatusLine"
 				table.insert(parts, string.format("%%#%s#%s%%*", hl, text))
 			end
 

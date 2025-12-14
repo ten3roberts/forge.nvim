@@ -31,7 +31,7 @@ local function get_cache_path()
 	end
 
 	local scope = vim.loop.fs_realpath(vim.fn.getcwd()) or vim.fn.getcwd()
-	local dir = vim.fn.stdpath("state") .. "/stew"
+	local dir = vim.fn.stdpath("state") .. "/forge"
 	vim.fn.mkdir(dir, "p")
 	cache_path = dir .. "/" .. escape_scope(scope) .. ".json"
 	return cache_path

@@ -1,9 +1,9 @@
 local M = {}
 
-local joblist = require("stew.job_list")
-local stew = require("stew")
-local util = require("stew.util")
-local frecency = require("stew.frecency")
+local joblist = require("forge.job_list")
+local forge = require("forge")
+local util = require("forge.util")
+local frecency = require("forge.frecency")
 
 ---Format running indicator dots (up to 8)
 ---@param count number
@@ -29,11 +29,11 @@ end
 ---@return string, string -- status text, highlight group
 local function format_job_status(job)
 	if job.running then
-		return "running", "StewRunning"
+		return "running", "ForgeRunning"
 	elseif job.exitCode == 0 then
-		return "exit 0", "StewSuccess"
+		return "exit 0", "ForgeSuccess"
 	else
-		return "exit " .. (job.exitCode or "?"), "StewFailed"
+		return "exit " .. (job.exitCode or "?"), "ForgeFailed"
 	end
 end
 
@@ -104,21 +104,21 @@ function M.pick_tasks(opts)
 
 	local ok, Snacks = pcall(require, "snacks")
 	if not ok then
-		vim.notify("Stew: snacks.nvim is required for the picker", vim.log.levels.ERROR)
+		vim.notify("Forge: snacks.nvim is required for the picker", vim.log.levels.ERROR)
 		return
 	end
 
 	-- Load tasks asynchronously
-	stew.load_tasks_async(function(tasks)
+	forge.load_tasks_async(function(tasks)
 		if #tasks == 0 then
-			vim.notify("Stew: No tasks available", vim.log.levels.WARN)
+			vim.notify("Forge: No tasks available", vim.log.levels.WARN)
 			return
 		end
 
 		local items = build_picker_items(tasks)
 
 		Snacks.picker.pick({
-			source = "Stew Tasks",
+			source = "Forge Tasks",
 			items = items,
 			layout = select_layout,
 			preview = function(ctx)
@@ -166,7 +166,7 @@ function M.pick_tasks(opts)
 				table.insert(ret, { item.text })
 
 				if dots ~= "" then
-					table.insert(ret, { " " .. dots, "StewRunning" })
+					table.insert(ret, { " " .. dots, "ForgeRunning" })
 				end
 				return ret
 			end,
@@ -268,7 +268,7 @@ function M.pick_tasks(opts)
 						end
 						table.insert(names, item.task.name)
 					end
-					vim.notify("Stew: Stopped " .. table.concat(names, ", "), vim.log.levels.INFO)
+					vim.notify("Forge: Stopped " .. table.concat(names, ", "), vim.log.levels.INFO)
 				end,
 				jobs = function(picker, item)
 					picker:close()
@@ -290,7 +290,7 @@ function M.pick_tasks(opts)
 						return
 					end
 					-- Edit single item only
-					stew.edit_task(item.task)
+					forge.edit_task(item.task)
 				end,
 				preview_float = function(picker, item)
 					if not item then
@@ -303,7 +303,7 @@ function M.pick_tasks(opts)
 						picker:close()
 						last:open_terminal(float_config)
 					else
-						vim.notify("Stew: No running job to preview", vim.log.levels.WARN)
+						vim.notify("Forge: No running job to preview", vim.log.levels.WARN)
 					end
 				end,
 				run_background = function(picker)
@@ -317,7 +317,7 @@ function M.pick_tasks(opts)
 						item.task:start()
 						table.insert(names, item.task.name)
 					end
-					vim.notify("Stew: Started " .. table.concat(names, ", "), vim.log.levels.INFO)
+					vim.notify("Forge: Started " .. table.concat(names, ", "), vim.log.levels.INFO)
 					picker:refresh()
 				end,
 				run_tab = function(picker)
@@ -399,7 +399,7 @@ end
 function M.pick_jobs(task_name)
 	local ok, Snacks = pcall(require, "snacks")
 	if not ok then
-		vim.notify("Stew: snacks.nvim is required for the picker", vim.log.levels.ERROR)
+		vim.notify("Forge: snacks.nvim is required for the picker", vim.log.levels.ERROR)
 		return
 	end
 
@@ -412,7 +412,7 @@ function M.pick_jobs(task_name)
 
 	if #jobs == 0 then
 		local msg = task_name and ("No jobs for task: " .. task_name) or "No running jobs"
-		vim.notify("Stew: " .. msg, vim.log.levels.WARN)
+		vim.notify("Forge: " .. msg, vim.log.levels.WARN)
 		return
 	end
 
@@ -435,7 +435,7 @@ function M.pick_jobs(task_name)
 		})
 	end
 
-	local title = task_name and ("Stew Jobs (" .. task_name .. ")") or "Stew Jobs"
+	local title = task_name and ("Forge Jobs (" .. task_name .. ")") or "Forge Jobs"
 
 	Snacks.picker.pick({
 		source = title,
@@ -482,7 +482,7 @@ function M.pick_jobs(task_name)
 					return
 				end
 				item.job:stop()
-				vim.notify("Stew: Stopped job " .. item.text .. " #" .. item.instance, vim.log.levels.INFO)
+				vim.notify("Forge: Stopped job " .. item.text .. " #" .. item.instance, vim.log.levels.INFO)
 			end,
 			restart = function(picker, item)
 				picker:close()
@@ -507,12 +507,12 @@ function M.pick_jobs(task_name)
 					return
 				end
 				if item.job.running then
-					vim.notify("Stew: Cannot dismiss running job", vim.log.levels.WARN)
+					vim.notify("Forge: Cannot dismiss running job", vim.log.levels.WARN)
 					return
 				end
 				local name = item.text .. " #" .. item.instance
 				item.job:dispose()
-				vim.notify("Stew: Dismissed " .. name, vim.log.levels.INFO)
+				vim.notify("Forge: Dismissed " .. name, vim.log.levels.INFO)
 				picker:refresh()
 			end,
 		},
@@ -534,14 +534,14 @@ end
 function M.pick_jobs_for_task(task)
 	local ok, Snacks = pcall(require, "snacks")
 	if not ok then
-		vim.notify("Stew: snacks.nvim is required for the picker", vim.log.levels.ERROR)
+		vim.notify("Forge: snacks.nvim is required for the picker", vim.log.levels.ERROR)
 		return
 	end
 
 	local jobs = task:get_jobs()
 
 	if #jobs == 0 then
-		vim.notify("Stew: No jobs for task: " .. task.name, vim.log.levels.WARN)
+		vim.notify("Forge: No jobs for task: " .. task.name, vim.log.levels.WARN)
 		return
 	end
 
@@ -564,7 +564,7 @@ function M.pick_jobs_for_task(task)
 		})
 	end
 
-	local title = "Stew Jobs (" .. task.name .. ")"
+	local title = "Forge Jobs (" .. task.name .. ")"
 
 	Snacks.picker.pick({
 		source = title,
@@ -611,7 +611,7 @@ function M.pick_jobs_for_task(task)
 					return
 				end
 				item.job:stop()
-				vim.notify("Stew: Stopped job " .. item.text .. " #" .. item.instance, vim.log.levels.INFO)
+				vim.notify("Forge: Stopped job " .. item.text .. " #" .. item.instance, vim.log.levels.INFO)
 			end,
 			restart = function(picker, item)
 				picker:close()
@@ -636,12 +636,12 @@ function M.pick_jobs_for_task(task)
 					return
 				end
 				if item.job.running then
-					vim.notify("Stew: Cannot dismiss running job", vim.log.levels.WARN)
+					vim.notify("Forge: Cannot dismiss running job", vim.log.levels.WARN)
 					return
 				end
 				local name = item.text .. " #" .. item.instance
 				item.job:dispose()
-				vim.notify("Stew: Dismissed " .. name, vim.log.levels.INFO)
+				vim.notify("Forge: Dismissed " .. name, vim.log.levels.INFO)
 				picker:refresh()
 			end,
 		},

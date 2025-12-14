@@ -1,13 +1,13 @@
 local M = {}
 
-local provider = require("stew.provider")
-local joblist = require("stew.job_list")
-local Task = require("stew.task")
+local provider = require("forge.provider")
+local joblist = require("forge.job_list")
+local Task = require("forge.task")
 
 ---@class QuickfixConfig
 ---@field auto_open? boolean
 
----@class StewConfig
+---@class ForgeConfig
 ---@field providers Provider[]
 ---@field terminal TermConfig
 ---@field keymaps boolean
@@ -15,15 +15,15 @@ local Task = require("stew.task")
 ---@field processors? Processor[]
 ---@field quickfix? QuickfixConfig
 ---@field job_dispose_timeout? number seconds before completed jobs are disposed (default 300)
----@field term? StewTermConfig toggle terminal configuration
+---@field term? ForgeTermConfig toggle terminal configuration
 
----@type StewConfig
+---@type ForgeConfig
 local default_config = {
 	providers = {
-		require("stew.provider.just"),
-		require("stew.provider.npm"),
-		require("stew.provider.lsp.cargo"),
-		require("stew.provider.opencode"),
+		require("forge.provider.just"),
+		require("forge.provider.npm"),
+		require("forge.provider.lsp.cargo"),
+		-- require("forge.provider.opencode"),
 	},
 	terminal = {
 		kind = "float",
@@ -40,7 +40,7 @@ local default_config = {
 	job_dispose_timeout = 300, -- 5 minutes
 }
 
----@type StewConfig
+---@type ForgeConfig
 local config = vim.deepcopy(default_config)
 
 ---@class TaskLibrary
@@ -52,23 +52,23 @@ local TaskLibrary = {
 -- Setup highlight groups
 local function setup_highlights()
 	-- Picker highlights (link to existing semantic highlight groups)
-	vim.api.nvim_set_hl(0, "StewRunning", { link = "DiagnosticSignHint", default = true })
-	vim.api.nvim_set_hl(0, "StewSuccess", { link = "DiagnosticOk", default = true })
-	vim.api.nvim_set_hl(0, "StewFailed", { link = "DiagnosticError", default = true })
+	vim.api.nvim_set_hl(0, "ForgeRunning", { link = "DiagnosticSignHint", default = true })
+	vim.api.nvim_set_hl(0, "ForgeSuccess", { link = "DiagnosticOk", default = true })
+	vim.api.nvim_set_hl(0, "ForgeFailed", { link = "DiagnosticError", default = true })
 
 	-- Lualine activity highlights
-	vim.api.nvim_set_hl(0, "StewActive", { link = "DiagnosticOk", default = true })
+	vim.api.nvim_set_hl(0, "ForgeActive", { link = "DiagnosticOk", default = true })
 
 	-- Form highlights
-	vim.api.nvim_set_hl(0, "StewFormLabel", { link = "Comment", default = true })
-	vim.api.nvim_set_hl(0, "StewFormInput", { link = "Normal", default = true })
-	vim.api.nvim_set_hl(0, "StewFormButton", { link = "StatusLine", default = true })
-	vim.api.nvim_set_hl(0, "StewFormButtonActive", { link = "PmenuSel", default = true })
+	vim.api.nvim_set_hl(0, "ForgeFormLabel", { link = "Comment", default = true })
+	vim.api.nvim_set_hl(0, "ForgeFormInput", { link = "Normal", default = true })
+	vim.api.nvim_set_hl(0, "ForgeFormButton", { link = "StatusLine", default = true })
+	vim.api.nvim_set_hl(0, "ForgeFormButtonActive", { link = "PmenuSel", default = true })
 end
 
 -- Setup user commands
 local function setup_commands()
-	vim.api.nvim_create_user_command("Stew", function(opts)
+	vim.api.nvim_create_user_command("Forge", function(opts)
 		local subcmd = opts.fargs[1]
 		local arg = opts.fargs[2]
 
@@ -78,13 +78,13 @@ local function setup_commands()
 				if task then
 					M.run_task(task, { focus = true })
 				else
-					vim.notify("Stew: Task not found: " .. arg, vim.log.levels.ERROR)
+					vim.notify("Forge: Task not found: " .. arg, vim.log.levels.ERROR)
 				end
 			else
-				require("stew.picker").pick_tasks()
+				require("forge.picker").pick_tasks()
 			end
 		elseif subcmd == "jobs" then
-			require("stew.picker").pick_jobs(arg)
+			require("forge.picker").pick_jobs(arg)
 		elseif subcmd == "stop" then
 			if arg then
 				joblist.stop_by_task(arg)
@@ -99,14 +99,14 @@ local function setup_commands()
 				if task then
 					M.edit_task(task)
 				else
-					vim.notify("Stew: Task not found: " .. arg, vim.log.levels.ERROR)
+					vim.notify("Forge: Task not found: " .. arg, vim.log.levels.ERROR)
 				end
 			else
-				vim.notify("Stew: Task name required for edit", vim.log.levels.ERROR)
+				vim.notify("Forge: Task name required for edit", vim.log.levels.ERROR)
 			end
 		else
 			-- Default: open task picker
-			require("stew.picker").pick_tasks()
+			require("forge.picker").pick_tasks()
 		end
 	end, {
 		nargs = "*",
@@ -145,32 +145,32 @@ local function setup_keymaps()
 	end
 
 	vim.keymap.set("n", "<leader>sr", function()
-		require("stew.picker").pick_tasks()
-	end, { desc = "Stew: Run/focus task" })
+		require("forge.picker").pick_tasks()
+	end, { desc = "Forge: Run/focus task" })
 
 	vim.keymap.set("n", "<leader>ss", function()
-		require("stew.picker").pick_tasks()
-	end, { desc = "Stew: Run/focus task" })
+		require("forge.picker").pick_tasks()
+	end, { desc = "Forge: Run/focus task" })
 
 	vim.keymap.set("n", "<leader>sx", function()
 		joblist.stop_all()
-		vim.notify("Stew: Stopped all jobs", vim.log.levels.INFO)
-	end, { desc = "Stew: Stop all jobs" })
+		vim.notify("Forge: Stopped all jobs", vim.log.levels.INFO)
+	end, { desc = "Forge: Stop all jobs" })
 
 	vim.keymap.set("n", "<leader>sn", function()
 		M.build_new()
-	end, { desc = "Stew: New task/bundle" })
+	end, { desc = "Forge: New task/bundle" })
 end
 
----Setup stew.nvim
----@param opts StewConfig|nil
+---Setup forge.nvim
+---@param opts ForgeConfig|nil
 function M.setup(opts)
 	config = vim.tbl_deep_extend("force", default_config, opts or {})
 
 	provider.setup(config.providers)
 
 	-- Setup processors
-	require("stew.processor").setup({
+	require("forge.processor").setup({
 		defaults = config.default_processors,
 		processors = config.processors,
 	})
@@ -180,13 +180,13 @@ function M.setup(opts)
 	setup_keymaps()
 
 	-- Setup term module
-	local term = require("stew.term")
+	local term = require("forge.term")
 	term.setup(config.term)
 	term.setup_command()
 end
 
 ---Get current configuration
----@return StewConfig
+---@return ForgeConfig
 function M.get_config()
 	return config
 end
@@ -252,7 +252,7 @@ function M.run_task(task, opts)
 	if type(task) == "string" then
 		local found = M.find_task(task)
 		if not found then
-			vim.notify("Stew: Task not found: " .. task, vim.log.levels.ERROR)
+			vim.notify("Forge: Task not found: " .. task, vim.log.levels.ERROR)
 			return {}
 		end
 		task = found
@@ -304,18 +304,18 @@ end
 
 ---Open task creation modal (command task)
 function M.build_task()
-	require("stew.ui.task_form").open({
+	require("forge.ui.task_form").open({
 		on_submit = function(task)
-			require("stew.provider.library_provider").add_task(task)
+			require("forge.provider.library_provider").add_task(task)
 		end,
 	})
 end
 
 ---Open bundle creation modal
 function M.build_bundle()
-	require("stew.ui.bundle_form").open({
+	require("forge.ui.bundle_form").open({
 		on_submit = function(bundle)
-			require("stew.provider.library_provider").add_task(bundle)
+			require("forge.provider.library_provider").add_task(bundle)
 		end,
 	})
 end
@@ -337,19 +337,19 @@ end
 ---@param task Task
 function M.edit_task(task)
 	if task.type == "bundle" then
-		require("stew.ui.bundle_form").open({
+		require("forge.ui.bundle_form").open({
 			task = task,
 			on_submit = function(updated)
-				local lib = require("stew.provider.library_provider")
+				local lib = require("forge.provider.library_provider")
 				lib.remove_task(task.name)
 				lib.add_task(updated)
 			end,
 		})
 	else
-		require("stew.ui.task_form").open({
+		require("forge.ui.task_form").open({
 			task = task,
 			on_submit = function(updated)
-				local lib = require("stew.provider.library_provider")
+				local lib = require("forge.provider.library_provider")
 				lib.remove_task(task.name)
 				lib.add_task(updated)
 			end,
@@ -363,20 +363,20 @@ end
 ---@param nr? number Terminal number (default 0)
 ---@param opts? ToggleTermOpts
 function M.toggle_term(nr, opts)
-	require("stew.term").toggle(nr, opts)
+	require("forge.term").toggle(nr, opts)
 end
 
 ---Hide terminal by number
 ---@param nr? number Terminal number (default 0)
 function M.hide_term(nr)
-	require("stew.term").hide(nr)
+	require("forge.term").hide(nr)
 end
 
 ---Send command to terminal
 ---@param nr? number|string Terminal number (default 0), or command if string
 ---@param cmd? string Command to send
 function M.send_to_term(nr, cmd)
-	require("stew.term").send(nr, cmd)
+	require("forge.term").send(nr, cmd)
 end
 
 return M

@@ -1,5 +1,5 @@
 local Popup = require("nui.popup")
-local Task = require("stew.task")
+local Task = require("forge.task")
 
 local M = {}
 
@@ -156,7 +156,7 @@ function M.open(opts)
 	vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
 
 	-- Apply highlights
-	local ns = vim.api.nvim_create_namespace("stew_task_form")
+	local ns = vim.api.nvim_create_namespace("forge_task_form")
 
 	local function apply_highlights()
 		vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
@@ -164,17 +164,17 @@ function M.open(opts)
 		-- Label lines
 		local label_lines = { 1, 4, 7, 10, 15 }
 		for _, lnum in ipairs(label_lines) do
-			vim.api.nvim_buf_add_highlight(bufnr, ns, "StewFormLabel", lnum - 1, 0, -1)
+			vim.api.nvim_buf_add_highlight(bufnr, ns, "ForgeFormLabel", lnum - 1, 0, -1)
 		end
 
 		-- Editable lines (darker background)
 		for _, lnum in ipairs(EDITABLE_LINES) do
-			vim.api.nvim_buf_add_highlight(bufnr, ns, "StewFormInput", lnum - 1, 0, -1)
+			vim.api.nvim_buf_add_highlight(bufnr, ns, "ForgeFormInput", lnum - 1, 0, -1)
 		end
 
 		-- Button line
 		local cursor_line = vim.api.nvim_win_get_cursor(winid)[1]
-		local button_hl = cursor_line == LINES.BUTTON and "StewFormButtonActive" or "StewFormButton"
+		local button_hl = cursor_line == LINES.BUTTON and "ForgeFormButtonActive" or "ForgeFormButton"
 		vim.api.nvim_buf_add_highlight(bufnr, ns, button_hl, LINES.BUTTON - 1, 0, -1)
 	end
 
@@ -232,13 +232,13 @@ function M.open(opts)
 		-- Validate required fields
 		if values.name == "" then
 			vim.api.nvim_win_set_cursor(winid, { LINES.NAME_VALUE, 2 })
-			vim.notify("Stew: Name is required", vim.log.levels.WARN)
+			vim.notify("Forge: Name is required", vim.log.levels.WARN)
 			return
 		end
 
 		if values.command == "" then
 			vim.api.nvim_win_set_cursor(winid, { LINES.CMD_VALUE, 2 })
-			vim.notify("Stew: Command is required", vim.log.levels.WARN)
+			vim.notify("Forge: Command is required", vim.log.levels.WARN)
 			return
 		end
 
@@ -274,10 +274,10 @@ function M.open(opts)
 		if opts.on_submit then
 			opts.on_submit(task)
 		else
-			require("stew.provider.library_provider").add_task(task)
+			require("forge.provider.library_provider").add_task(task)
 		end
 
-		vim.notify("Stew: Task '" .. task.name .. "' " .. (opts.task and "updated" or "created"), vim.log.levels.INFO)
+		vim.notify("Forge: Task '" .. task.name .. "' " .. (opts.task and "updated" or "created"), vim.log.levels.INFO)
 	end
 
 	---Navigate to next field

@@ -1,4 +1,4 @@
-local util = require("stew.util")
+local util = require("forge.util")
 
 ---@class BundleTask
 ---@field name string
@@ -43,11 +43,11 @@ end
 ---Validates that all referenced tasks exist and none are bundles
 ---@return Task[]
 function BundleTask:get_subtasks()
-	local stew = require("stew")
+	local forge = require("forge")
 	local subtasks = {}
 
 	for _, name in ipairs(self.tasks) do
-		local task = stew.find_task(name)
+		local task = forge.find_task(name)
 		if not task then
 			error("Bundle '" .. self.name .. "': subtask not found: " .. name)
 		end
@@ -63,7 +63,7 @@ end
 ---Get jobs for all subtasks
 ---@return Job[]
 function BundleTask:get_jobs()
-	local joblist = require("stew.job_list")
+	local joblist = require("forge.job_list")
 	local all_jobs = {}
 
 	-- Use pcall since get_subtasks can error

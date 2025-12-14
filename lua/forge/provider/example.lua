@@ -9,7 +9,7 @@ function M.init()
 end
 
 function M.load_tasks()
-	local Task = require("stew.task")
+	local Task = require("forge.task")
 	return {
 		Task.create({ name = "echo", command = { "echo", "Hello, World!" } }),
 	}

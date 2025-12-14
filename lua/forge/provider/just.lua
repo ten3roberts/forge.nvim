@@ -5,8 +5,8 @@ local M = {
 	icon = "󰙛",
 }
 
-local Task = require("stew.task")
-local util = require("stew.util")
+local Task = require("forge.task")
+local util = require("forge.util")
 
 ---@class JustRecipe
 ---@field name string
@@ -100,7 +100,9 @@ function M.load_tasks()
 		return {}
 	end
 
+	-- local justfile, cwd = util.timed("just: find justfile", function()
 	local justfile, cwd = find_justfile()
+	-- end)
 	if not justfile or not cwd then
 		util.debug(string.format("just: no justfile found (searched from %s)", vim.fn.getcwd()))
 		return {}
@@ -118,7 +120,9 @@ function M.load_tasks()
 
 	util.debug(string.format("just: got JSON output (%d bytes)", #(result.stdout or "")))
 
-	local recipes = parse_recipes(result.stdout)
+	local recipes = util.timed("just: parse json", function()
+		return parse_recipes(result.stdout)
+	end)
 	util.debug(string.format("just: parsed %d recipes", #recipes))
 
 	local tasks = {}

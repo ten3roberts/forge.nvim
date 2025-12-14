@@ -6,7 +6,8 @@ local M = {
 }
 
 local async = require("plenary.async")
-local Task = require("stew.task")
+local Task = require("forge.task")
+local util = require("forge.util")
 
 ---@class CargoArgs
 ---@field cargoArgs string[]
@@ -115,7 +116,10 @@ function M.load_tasks()
 		return {}
 	end
 
-	local runnables = query_runnables(bufnr)
+	local runnables = util.timed("lsp/cargo: query runnables", function()
+		return query_runnables(bufnr)
+	end, 500)
+
 	local tasks = {}
 
 	for _, runnable in ipairs(runnables) do

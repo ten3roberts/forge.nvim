@@ -1,5 +1,5 @@
 local Popup = require("nui.popup")
-local Task = require("stew.task")
+local Task = require("forge.task")
 
 local M = {}
 
@@ -22,14 +22,14 @@ function M.open(opts)
 	opts = opts or {}
 
 	-- Load available tasks (only command tasks, not bundles)
-	local stew = require("stew")
-	local all_tasks = stew.load_tasks()
+	local forge = require("forge")
+	local all_tasks = forge.load_tasks()
 	local available_tasks = vim.tbl_filter(function(t)
 		return t.type == "command"
 	end, all_tasks)
 
 	if #available_tasks == 0 then
-		vim.notify("Stew: No command tasks available to bundle", vim.log.levels.WARN)
+		vim.notify("Forge: No command tasks available to bundle", vim.log.levels.WARN)
 		return
 	end
 
@@ -100,24 +100,24 @@ function M.open(opts)
 	vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
 
 	-- Apply highlights
-	local ns = vim.api.nvim_create_namespace("stew_bundle_form")
+	local ns = vim.api.nvim_create_namespace("forge_bundle_form")
 
 	local function apply_highlights()
 		vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
 
 		-- Label lines
-		vim.api.nvim_buf_add_highlight(bufnr, ns, "StewFormLabel", LINES.NAME_LABEL - 1, 0, -1)
-		vim.api.nvim_buf_add_highlight(bufnr, ns, "StewFormLabel", LINES.TASKS_LABEL - 1, 0, -1)
+		vim.api.nvim_buf_add_highlight(bufnr, ns, "ForgeFormLabel", LINES.NAME_LABEL - 1, 0, -1)
+		vim.api.nvim_buf_add_highlight(bufnr, ns, "ForgeFormLabel", LINES.TASKS_LABEL - 1, 0, -1)
 
 		-- Name input
-		vim.api.nvim_buf_add_highlight(bufnr, ns, "StewFormInput", LINES.NAME_VALUE - 1, 0, -1)
+		vim.api.nvim_buf_add_highlight(bufnr, ns, "ForgeFormInput", LINES.NAME_VALUE - 1, 0, -1)
 
 		-- Task checkboxes
 		for i = 1, #available_tasks do
 			local line_idx = LINES.TASKS_VALUE_START + i - 2
 			local task = available_tasks[i]
 			if selected[task.name] then
-				vim.api.nvim_buf_add_highlight(bufnr, ns, "StewRunning", line_idx, 2, 5) -- [x]
+				vim.api.nvim_buf_add_highlight(bufnr, ns, "ForgeRunning", line_idx, 2, 5) -- [x]
 			else
 				vim.api.nvim_buf_add_highlight(bufnr, ns, "Comment", line_idx, 2, 5) -- [ ]
 			end
@@ -125,7 +125,7 @@ function M.open(opts)
 
 		-- Button line
 		local cursor_line = vim.api.nvim_win_get_cursor(winid)[1]
-		local button_hl = cursor_line == BUTTON_LINE and "StewFormButtonActive" or "StewFormButton"
+		local button_hl = cursor_line == BUTTON_LINE and "ForgeFormButtonActive" or "ForgeFormButton"
 		vim.api.nvim_buf_add_highlight(bufnr, ns, button_hl, BUTTON_LINE - 1, 0, -1)
 	end
 
@@ -203,12 +203,12 @@ function M.open(opts)
 		-- Validate required fields
 		if name == "" then
 			vim.api.nvim_win_set_cursor(winid, { LINES.NAME_VALUE, 2 })
-			vim.notify("Stew: Name is required", vim.log.levels.WARN)
+			vim.notify("Forge: Name is required", vim.log.levels.WARN)
 			return
 		end
 
 		if #task_names == 0 then
-			vim.notify("Stew: Select at least one task", vim.log.levels.WARN)
+			vim.notify("Forge: Select at least one task", vim.log.levels.WARN)
 			return
 		end
 
@@ -225,11 +225,11 @@ function M.open(opts)
 		if opts.on_submit then
 			opts.on_submit(bundle)
 		else
-			require("stew.provider.library_provider").add_task(bundle)
+			require("forge.provider.library_provider").add_task(bundle)
 		end
 
 		vim.notify(
-			"Stew: Bundle '" .. bundle.name .. "' " .. (opts.task and "updated" or "created"),
+			"Forge: Bundle '" .. bundle.name .. "' " .. (opts.task and "updated" or "created"),
 			vim.log.levels.INFO
 		)
 	end

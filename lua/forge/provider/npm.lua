@@ -5,7 +5,7 @@ local M = {
 	icon = "󰎙",
 }
 
-local Task = require("stew.task")
+local Task = require("forge.task")
 
 ---@alias PackageManager "bun" | "pnpm" | "yarn" | "npm"
 

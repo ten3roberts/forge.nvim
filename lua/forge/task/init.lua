@@ -8,7 +8,7 @@
 ---@field get_jobs fun(self: Task): Job[]
 ---@field start fun(self: Task, opts?: { old_job?: Job }): Job[]
 
-local CommandTask = require("stew.task.command")
+local CommandTask = require("forge.task.command")
 
 local M = {}
 
@@ -23,10 +23,10 @@ function M.create(o)
 	if task_type == "command" then
 		return CommandTask.create(o)
 	elseif task_type == "bundle" then
-		local BundleTask = require("stew.task.bundle")
+		local BundleTask = require("forge.task.bundle")
 		return BundleTask.create(o)
 	elseif task_type == "alias" then
-		local AliasTask = require("stew.task.alias")
+		local AliasTask = require("forge.task.alias")
 		return AliasTask.create(o)
 	else
 		error("Unknown task type: " .. tostring(task_type))
@@ -42,7 +42,7 @@ function M.deserialize(o)
 	if task_type == "command" then
 		return CommandTask.deserialize(o)
 	elseif task_type == "bundle" then
-		local BundleTask = require("stew.task.bundle")
+		local BundleTask = require("forge.task.bundle")
 		return BundleTask.deserialize(o)
 	elseif task_type == "alias" then
 		-- AliasTask is provider-only, not serialized

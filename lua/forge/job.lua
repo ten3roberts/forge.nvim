@@ -1,8 +1,8 @@
 local api = vim.api
 local fn = vim.fn
-local joblist = require("stew.job_list")
-local util = require("stew.util")
-local frecency = require("stew.frecency")
+local joblist = require("forge.job_list")
+local util = require("forge.util")
+local frecency = require("forge.frecency")
 
 ---@class Job
 ---@field task Task
@@ -68,7 +68,7 @@ end
 ---Process output through registered processors
 ---@private
 function Job:_process_output()
-	local processor = require("stew.processor")
+	local processor = require("forge.processor")
 	local processors = processor.get_for_task(self.task)
 
 	if #processors == 0 then
@@ -119,8 +119,8 @@ function Job:_populate_quickfix()
 	})
 
 	-- Auto-open quickfix if configured and there are errors
-	local stew_config = require("stew").get_config()
-	if stew_config.quickfix and stew_config.quickfix.auto_open then
+	local forge_config = require("forge").get_config()
+	if forge_config.quickfix and forge_config.quickfix.auto_open then
 		local has_errors = false
 		for _, r in ipairs(self.processor_results) do
 			if r.type == "E" then
@@ -150,7 +150,7 @@ function Job:_do_start()
 		self:_process_output()
 
 		-- Schedule disposal after configured timeout
-		local timeout = require("stew").get_config().job_dispose_timeout or 300
+		local timeout = require("forge").get_config().job_dispose_timeout or 300
 		self.disposal_timer = vim.defer_fn(function()
 			self:dispose()
 		end, timeout * 1000)
@@ -162,7 +162,7 @@ function Job:_do_start()
 		self.running = true
 
 		-- Notify user that task started
-		vim.notify(string.format("Stew: Started %q", self.task.name), vim.log.levels.INFO)
+		vim.notify(string.format("Forge: Started %q", self.task.name), vim.log.levels.INFO)
 
 		local opts = {
 			term = true,
@@ -394,7 +394,7 @@ local function open_term_window(config, bufnr)
 		local cmd = (w > h) and "vsplit" or "split"
 		return open_split(cmd)
 	else
-		api.nvim_err_writeln("Stew: Unknown terminal mode " .. config.kind)
+		api.nvim_err_writeln("Forge: Unknown terminal mode " .. config.kind)
 		return nil
 	end
 end
@@ -408,7 +408,7 @@ function Job:open_terminal(config)
 	end
 
 	-- Task-level terminal config overrides passed config and global config
-	config = self.task.terminal or config or require("stew").get_config().terminal
+	config = self.task.terminal or config or require("forge").get_config().terminal
 
 	-- Tab mode: switch to existing tab if we have one
 	if config.kind == "tab" then
