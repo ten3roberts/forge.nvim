@@ -133,14 +133,14 @@ function M.pick_tasks(opts)
 
 	local ok, Snacks = pcall(require, "snacks")
 	if not ok then
-		vim.notify("Forge: snacks.nvim is required for the picker", vim.log.levels.ERROR)
+		util.notify("Forge: snacks.nvim is required for the picker", vim.log.levels.ERROR)
 		return
 	end
 
 	-- Load tasks asynchronously
 	forge.load_tasks_async(function(tasks)
 		if #tasks == 0 then
-			vim.notify("Forge: No tasks available", vim.log.levels.WARN)
+			util.notify("Forge: No tasks available", vim.log.levels.WARN)
 			return
 		end
 
@@ -304,7 +304,7 @@ function M.pick_tasks(opts)
 						end
 						table.insert(names, item.task.name)
 					end
-					vim.notify("Forge: Stopped " .. table.concat(names, ", "), vim.log.levels.INFO)
+					util.notify("Forge: Stopped " .. table.concat(names, ", "), vim.log.levels.INFO)
 				end,
 				jobs = function(picker, item)
 					picker:close()
@@ -335,7 +335,7 @@ function M.pick_tasks(opts)
 					-- Preview single item only (bundle-aware)
 					local jobs = item.task:get_jobs()
 					if #jobs == 0 then
-						vim.notify("Forge: No job to preview", vim.log.levels.WARN)
+						util.notify("Forge: No job to preview", vim.log.levels.WARN)
 						return
 					end
 					picker:close()
@@ -357,7 +357,7 @@ function M.pick_tasks(opts)
 						item.task:start()
 						table.insert(names, item.task.name)
 					end
-					vim.notify("Forge: Started " .. table.concat(names, ", "), vim.log.levels.INFO)
+					util.notify("Forge: Started " .. table.concat(names, ", "), vim.log.levels.INFO)
 					picker:refresh()
 				end,
 				run_tab = function(picker)
@@ -432,13 +432,13 @@ function M.pick_tasks(opts)
 
 					-- Only allow persisting one-off tasks (no provider)
 					if task.provider and task.provider ~= "" then
-						vim.notify("Forge: Only one-off tasks can be saved to library", vim.log.levels.WARN)
+						util.notify("Forge: Only one-off tasks can be saved to library", vim.log.levels.WARN)
 						return
 					end
 
 					-- Check if name already exists in library
 					if lib.has_task(task.name) then
-						vim.notify(
+						util.notify(
 							"Forge: Task with name '" .. task.name .. "' already exists in library",
 							vim.log.levels.WARN
 						)
@@ -447,10 +447,10 @@ function M.pick_tasks(opts)
 
 					-- Save to library
 					if lib.save_task(task) then
-						vim.notify("Forge: Saved '" .. task.name .. "' to library", vim.log.levels.INFO)
+						util.notify("Forge: Saved '" .. task.name .. "' to library", vim.log.levels.INFO)
 						picker:refresh()
 					else
-						vim.notify("Forge: Failed to save task to library", vim.log.levels.ERROR)
+						util.notify("Forge: Failed to save task to library", vim.log.levels.ERROR)
 					end
 				end,
 			},
@@ -478,7 +478,7 @@ end
 local function pick_jobs_impl(opts)
 	local ok, Snacks = pcall(require, "snacks")
 	if not ok then
-		vim.notify("Forge: snacks.nvim is required for the picker", vim.log.levels.ERROR)
+		util.notify("Forge: snacks.nvim is required for the picker", vim.log.levels.ERROR)
 		return
 	end
 
@@ -487,7 +487,7 @@ local function pick_jobs_impl(opts)
 
 	local jobs = opts.jobs
 	if #jobs == 0 then
-		vim.notify("Forge: " .. opts.empty_msg, vim.log.levels.WARN)
+		util.notify("Forge: " .. opts.empty_msg, vim.log.levels.WARN)
 		return
 	end
 
@@ -554,7 +554,7 @@ local function pick_jobs_impl(opts)
 					return
 				end
 				item.job:stop()
-				vim.notify("Forge: Stopped job " .. item.text .. " #" .. item.instance, vim.log.levels.INFO)
+				util.notify("Forge: Stopped job " .. item.text .. " #" .. item.instance, vim.log.levels.INFO)
 			end,
 			restart = function(picker, item)
 				picker:close()
@@ -579,12 +579,12 @@ local function pick_jobs_impl(opts)
 					return
 				end
 				if item.job.running then
-					vim.notify("Forge: Cannot dismiss running job", vim.log.levels.WARN)
+					util.notify("Forge: Cannot dismiss running job", vim.log.levels.WARN)
 					return
 				end
 				local name = item.text .. " #" .. item.instance
 				item.job:dispose()
-				vim.notify("Forge: Dismissed " .. name, vim.log.levels.INFO)
+				util.notify("Forge: Dismissed " .. name, vim.log.levels.INFO)
 				picker:refresh()
 			end,
 			persist = function(picker, item)
@@ -596,13 +596,13 @@ local function pick_jobs_impl(opts)
 
 				-- Only allow persisting one-off tasks (no provider)
 				if task.provider and task.provider ~= "" then
-					vim.notify("Forge: Only one-off tasks can be saved to library", vim.log.levels.WARN)
+					util.notify("Forge: Only one-off tasks can be saved to library", vim.log.levels.WARN)
 					return
 				end
 
 				-- Check if name already exists in library
 				if lib.has_task(task.name) then
-					vim.notify(
+					util.notify(
 						"Forge: Task with name '" .. task.name .. "' already exists in library",
 						vim.log.levels.WARN
 					)
@@ -611,10 +611,14 @@ local function pick_jobs_impl(opts)
 
 				-- Save to library
 				if lib.save_task(task) then
-					vim.notify("Forge: Saved '" .. task.name .. "' to library", vim.log.levels.INFO)
+					util.notify("Forge: Saved '" .. task.name .. "' to library", vim.log.levels.INFO)
 				else
-					vim.notify("Forge: Failed to save task to library", vim.log.levels.ERROR)
+					util.notify("Forge: Failed to save task to library", vim.log.levels.ERROR)
 				end
+			end,
+			save_bundle = function(picker, item)
+				picker:close()
+				require("forge").save_running_as_bundle_ui()
 			end,
 		},
 		win = {
@@ -625,6 +629,7 @@ local function pick_jobs_impl(opts)
 					preview = { action = "preview_float", desc = "Preview terminal" },
 					dismiss = { action = "dismiss", desc = "Dismiss completed job" },
 					persist = { action = "persist", desc = "Save to library" },
+					save_bundle = { action = "save_bundle", desc = "Save running as bundle" },
 				}),
 			},
 		},

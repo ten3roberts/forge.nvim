@@ -3,6 +3,7 @@ local M = {}
 local provider = require("forge.provider")
 local joblist = require("forge.job_list")
 local Task = require("forge.task")
+local util = require("forge.util")
 
 ---@class QuickfixConfig
 ---@field auto_open? boolean
@@ -23,12 +24,14 @@ local Task = require("forge.task")
 ---@field restart? string|false Restart job (default: "<C-r>")
 ---@field preview? string|false Preview terminal (default: "<C-f>")
 ---@field dismiss? string|false Dismiss completed job (default: "<C-d>")
----@field persist? string|false Save task to library (default: "<C-p>")
+---@field persist? string|false Save task to library (default: "<C-e>")
+---@field save_bundle? string|false Save all running as bundle (default: "<C-b>")
 
 ---@class ForgeKeymaps
 ---@field tasks? string|string[]|false Open task picker (default: {"<leader>sr", "<leader>ss"})
 ---@field stop_all? string|string[]|false Stop all jobs (default: "<leader>sx")
 ---@field new? string|string[]|false Create new task/bundle (default: "<leader>sn")
+---@field term? string|string[]|false Toggle terminal (default: "<leader>ht")
 ---@field picker? ForgePickerKeymaps Task picker keymaps
 ---@field jobs_picker? ForgeJobsPickerKeymaps Jobs picker keymaps
 
@@ -67,6 +70,7 @@ local default_jobs_picker_keymaps = {
 	preview = "<C-f>",
 	dismiss = "<C-d>",
 	persist = "<C-e>",
+	save_bundle = "<C-b>",
 }
 
 ---@type ForgeKeymaps
@@ -74,6 +78,7 @@ local default_keymaps = {
 	tasks = { "<leader>sr", "<leader>ss" },
 	stop_all = "<leader>sx",
 	new = "<leader>sn",
+	term = "<leader>ht",
 	picker = default_picker_keymaps,
 	jobs_picker = default_jobs_picker_keymaps,
 }
@@ -164,7 +169,7 @@ local function setup_commands()
 				if task then
 					M.run_task(task, { focus = true })
 				else
-					vim.notify("Forge: Task not found: " .. arg, vim.log.levels.ERROR)
+					util.notify("Forge: Task not found: " .. arg, vim.log.levels.ERROR)
 				end
 			else
 				require("forge.picker").pick_tasks()
@@ -185,16 +190,31 @@ local function setup_commands()
 				if task then
 					M.edit_task(task)
 				else
-					vim.notify("Forge: Task not found: " .. arg, vim.log.levels.ERROR)
+					util.notify("Forge: Task not found: " .. arg, vim.log.levels.ERROR)
 				end
 			else
-				vim.notify("Forge: Task name required for edit", vim.log.levels.ERROR)
+				util.notify("Forge: Task name required for edit", vim.log.levels.ERROR)
+			end
+		elseif subcmd == "save-bundle" then
+			if arg then
+				local ok, err = M.save_running_as_bundle(arg)
+				if ok then
+					local task_names = M.get_running_task_names()
+					util.notify(
+						string.format("Forge: Saved %d running task(s) as bundle '%s'", #task_names, arg),
+						vim.log.levels.INFO
+					)
+				else
+					util.notify("Forge: " .. (err or "Failed to save bundle"), vim.log.levels.ERROR)
+				end
+			else
+				M.save_running_as_bundle_ui()
 			end
 		elseif subcmd == "restore" then
 			require("forge.session").restore_session()
 		elseif subcmd == "clear-session" then
 			require("forge.session").clear()
-			vim.notify("Forge: Session cleared", vim.log.levels.INFO)
+			util.notify("Forge: Session cleared", vim.log.levels.INFO)
 		else
 			-- Default: open task picker
 			require("forge.picker").pick_tasks()
@@ -207,7 +227,7 @@ local function setup_commands()
 
 			-- Complete subcommands
 			if n == 2 then
-				local subcmds = { "run", "tasks", "jobs", "stop", "new", "edit", "restore", "clear-session" }
+				local subcmds = { "run", "tasks", "jobs", "stop", "new", "edit", "save-bundle", "restore", "clear-session" }
 				return vim.tbl_filter(function(s)
 					return s:find(arglead, 1, true) == 1
 				end, subcmds)
@@ -271,12 +291,16 @@ local function setup_keymaps()
 
 	set_keymap(keymaps.stop_all, function()
 		joblist.stop_all()
-		vim.notify("Forge: Stopped all jobs", vim.log.levels.INFO)
+		util.notify("Forge: Stopped all jobs", vim.log.levels.INFO)
 	end, "Forge: Stop all jobs")
 
 	set_keymap(keymaps.new, function()
 		M.build_new()
 	end, "Forge: New task/bundle")
+
+	set_keymap(keymaps.term, function()
+		require("forge.term").toggle()
+	end, "Forge: Toggle terminal")
 end
 
 ---Setup forge.nvim
@@ -374,7 +398,7 @@ function M.run_task(task, opts)
 	if type(task) == "string" then
 		local found = M.find_task(task)
 		if not found then
-			vim.notify("Forge: Task not found: " .. task, vim.log.levels.ERROR)
+			util.notify("Forge: Task not found: " .. task, vim.log.levels.ERROR)
 			return {}
 		end
 		task = found
@@ -451,6 +475,97 @@ function M.build_new()
 			M.build_task()
 		elseif choice == "Bundle" then
 			M.build_bundle()
+		end
+	end)
+end
+
+---Get unique task names from currently running jobs
+---@return string[] task_names
+function M.get_running_task_names()
+	local jobs = joblist.get_jobs()
+	local seen = {}
+	local task_names = {}
+
+	for _, job in ipairs(jobs) do
+		if job.running and not seen[job.task.name] then
+			seen[job.task.name] = true
+			table.insert(task_names, job.task.name)
+		end
+	end
+
+	return task_names
+end
+
+---Save currently running tasks as a bundle
+---@param bundle_name string
+---@param opts? { task_names?: string[] } Optional: specific task names to include
+---@return boolean success
+---@return string|nil error_message
+function M.save_running_as_bundle(bundle_name, opts)
+	opts = opts or {}
+	local task_names = opts.task_names or M.get_running_task_names()
+
+	if #task_names == 0 then
+		return false, "No running tasks to save"
+	end
+
+	if bundle_name == "" then
+		return false, "Bundle name is required"
+	end
+
+	-- Check if bundle name already exists
+	local lib = require("forge.provider.library_provider")
+	if lib.has_task(bundle_name) then
+		return false, "A task with name '" .. bundle_name .. "' already exists"
+	end
+
+	-- Only save non-provider tasks to the library (provider tasks are already available)
+	for _, name in ipairs(task_names) do
+		if not lib.has_task(name) then
+			local task = M.find_task(name)
+			-- Only save tasks without a provider (one-off/ad-hoc tasks)
+			if task and (not task.provider or task.provider == "") then
+				lib.save_task(task)
+			end
+		end
+	end
+
+	-- Create and save the bundle
+	local bundle = Task.create({
+		type = "bundle",
+		name = bundle_name,
+		tasks = task_names,
+	})
+
+	lib.add_task(bundle)
+	return true, nil
+end
+
+---Open UI to save running tasks as a bundle
+function M.save_running_as_bundle_ui()
+	local task_names = M.get_running_task_names()
+
+	if #task_names == 0 then
+		util.notify("Forge: No running tasks to save as bundle", vim.log.levels.WARN)
+		return
+	end
+
+	vim.ui.input({
+		prompt = "Bundle name: ",
+		default = "",
+	}, function(name)
+		if not name or name == "" then
+			return
+		end
+
+		local ok, err = M.save_running_as_bundle(name)
+		if ok then
+			util.notify(
+				string.format("Forge: Saved %d running task(s) as bundle '%s'", #task_names, name),
+				vim.log.levels.INFO
+			)
+		else
+			util.notify("Forge: " .. (err or "Failed to save bundle"), vim.log.levels.ERROR)
 		end
 	end)
 end

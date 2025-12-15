@@ -216,80 +216,38 @@ local function resolve_tasks(entries, callback)
 	end)
 end
 
----Show restore confirmation using snacks.nvim
+---Show restore confirmation using vim.ui.select
 ---@param state SessionState
 ---@param on_restore fun(tasks: Task[])
 local function show_restore_confirm(state, on_restore)
-	local ok, Snacks = pcall(require, "snacks")
-	if not ok then
-		-- Fallback to vim.ui.select
-		vim.ui.select({ "Yes", "No", "Select" }, {
-			prompt = "Restore " .. #state.tasks .. " tasks from last session?",
-		}, function(choice)
-			if choice == "Yes" then
-				resolve_tasks(state.tasks, function(resolved, missing)
-					for _, m in ipairs(missing) do
-						vim.notify(
-							"Forge: Failed to recover persistent task: " .. m.provider .. ":" .. m.name .. "\n\nRemoving",
-							vim.log.levels.ERROR
-						)
-					end
-					on_restore(resolved)
-				end)
-			elseif choice == "Select" then
-				M.pick_restore(state, on_restore)
-			end
-			-- "No" or nil: do nothing, delete state
-			async.run(delete_state)
-		end)
-		return
-	end
-
 	-- Build task list for display
 	local task_lines = {}
 	for _, t in ipairs(state.tasks) do
-		table.insert(task_lines, "  " .. t.provider .. ":" .. t.name)
+		table.insert(task_lines, t.provider .. ":" .. t.name)
 	end
 
-	Snacks.notify.confirm({
-		msg = "Restore " .. #state.tasks .. " tasks from last session?\n\n" .. table.concat(task_lines, "\n"),
-		title = "Forge",
-		actions = {
-			yes = {
-				key = "y",
-				label = "Yes",
-				action = function()
-					resolve_tasks(state.tasks, function(resolved, missing)
-						for _, m in ipairs(missing) do
-							vim.notify(
-								"Forge: Failed to recover persistent task: "
-									.. m.provider
-									.. ":"
-									.. m.name
-									.. "\n\nRemoving",
-								vim.log.levels.ERROR
-							)
-						end
-						on_restore(resolved)
-					end)
-				end,
-			},
-			no = {
-				key = "n",
-				label = "No",
-				action = function()
-					async.run(delete_state)
-				end,
-			},
-			select = {
-				key = "s",
-				label = "Select",
-				action = function()
-					M.pick_restore(state, on_restore)
-				end,
-			},
-		},
-	})
+	local prompt = "Restore " .. #state.tasks .. " tasks? (" .. table.concat(task_lines, ", ") .. ")"
+
+	vim.ui.select({ "Yes", "No", "Select" }, {
+		prompt = prompt,
+	}, function(choice)
+		if choice == "Yes" then
+			resolve_tasks(state.tasks, function(resolved, missing)
+				for _, m in ipairs(missing) do
+					util.notify(
+						"Forge: Failed to recover persistent task: " .. m.provider .. ":" .. m.name .. "\n\nRemoving",
+						vim.log.levels.ERROR
+					)
+				end
+				on_restore(resolved)
+			end)
+		elseif choice == "Select" then
+			M.pick_restore(state, on_restore)
+		else
+			-- "No" or nil: do nothing, delete state
+			async.run(delete_state)
+		end
+	end)
 end
 
 ---Show picker to select which tasks to restore
@@ -298,7 +256,7 @@ end
 function M.pick_restore(state, on_restore)
 	local ok, Snacks = pcall(require, "snacks")
 	if not ok then
-		vim.notify("Forge: snacks.nvim required for task selection", vim.log.levels.ERROR)
+		util.notify("Forge: snacks.nvim required for task selection", vim.log.levels.ERROR)
 		return
 	end
 
@@ -306,14 +264,14 @@ function M.pick_restore(state, on_restore)
 	resolve_tasks(state.tasks, function(resolved, missing)
 		-- Notify about missing tasks
 		for _, m in ipairs(missing) do
-			vim.notify(
+			util.notify(
 				"Forge: Failed to recover persistent task: " .. m.provider .. ":" .. m.name .. "\n\nRemoving",
 				vim.log.levels.ERROR
 			)
 		end
 
 		if #resolved == 0 then
-			vim.notify("Forge: No tasks available to restore", vim.log.levels.WARN)
+			util.notify("Forge: No tasks available to restore", vim.log.levels.WARN)
 			async.run(delete_state)
 			return
 		end
@@ -393,7 +351,7 @@ local function do_restore(tasks)
 		table.insert(names, task.name)
 	end
 
-	vim.notify("Forge: Restored " .. #tasks .. " tasks: " .. table.concat(names, ", "), vim.log.levels.INFO)
+	util.notify("Forge: Restored " .. #tasks .. " tasks: " .. table.concat(names, ", "), vim.log.levels.INFO)
 end
 
 ---Attempt to restore session (called on VimEnter with delay)
@@ -417,7 +375,7 @@ function M.restore_session()
 		local state = read_state()
 		if not state or not state.tasks or #state.tasks == 0 then
 			vim.schedule(function()
-				vim.notify("Forge: No session to restore", vim.log.levels.INFO)
+				util.notify("Forge: No session to restore", vim.log.levels.INFO)
 			end)
 			return
 		end

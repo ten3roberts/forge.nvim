@@ -1,5 +1,7 @@
 local joblist = require("forge.job_list")
 
+---@alias ProcessorSpec string|table<string, table>
+
 ---@class CommandTask : Task
 ---@field name string
 ---@field shortname? string
@@ -9,8 +11,7 @@ local joblist = require("forge.job_list")
 ---@field cwd? string
 ---@field env? table<string, string>
 ---@field terminal? TermConfig
----@field processors? string[]
----@field compiler? string compiler name for errorformat parsing (e.g. "cargo", "gcc")
+---@field processors? ProcessorSpec[] processor names or { name = config } tables
 ---@field icon? string
 local CommandTask = {}
 CommandTask.__index = CommandTask
@@ -34,7 +35,6 @@ function CommandTask:serialize()
 		env = self.env,
 		terminal = self.terminal,
 		processors = self.processors,
-		compiler = self.compiler,
 		icon = self.icon,
 	}
 end
@@ -51,7 +51,6 @@ function CommandTask.deserialize(o)
 		env = o.env,
 		terminal = o.terminal,
 		processors = o.processors,
-		compiler = o.compiler,
 		icon = o.icon,
 	})
 end

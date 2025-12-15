@@ -171,9 +171,6 @@ function Job:_do_start()
 	api.nvim_buf_call(self.termbuf, function()
 		self.running = true
 
-		-- Notify user that task started
-		vim.notify(string.format("Forge: Started %q", self.task.name), vim.log.levels.INFO)
-
 		local opts = {
 			term = true,
 			on_exit = vim.schedule_wrap(on_exit),

@@ -1,5 +1,6 @@
 local Popup = require("nui.popup")
 local Task = require("forge.task")
+local util = require("forge.util")
 
 local M = {}
 
@@ -195,7 +196,7 @@ function M.open(opts)
 				vim.cmd("stopinsert")
 				-- If on button, don't notify - user probably wants to submit
 				if line ~= LINES.BUTTON then
-					vim.notify("Cannot edit this line", vim.log.levels.WARN)
+					util.notify("Cannot edit this line", vim.log.levels.WARN)
 				end
 			end
 		end,
@@ -232,13 +233,13 @@ function M.open(opts)
 		-- Validate required fields
 		if values.name == "" then
 			vim.api.nvim_win_set_cursor(winid, { LINES.NAME_VALUE, 2 })
-			vim.notify("Forge: Name is required", vim.log.levels.WARN)
+			util.notify("Forge: Name is required", vim.log.levels.WARN)
 			return
 		end
 
 		if values.command == "" then
 			vim.api.nvim_win_set_cursor(winid, { LINES.CMD_VALUE, 2 })
-			vim.notify("Forge: Command is required", vim.log.levels.WARN)
+			util.notify("Forge: Command is required", vim.log.levels.WARN)
 			return
 		end
 
@@ -277,7 +278,7 @@ function M.open(opts)
 			require("forge.provider.library_provider").add_task(task)
 		end
 
-		vim.notify("Forge: Task '" .. task.name .. "' " .. (opts.task and "updated" or "created"), vim.log.levels.INFO)
+		util.notify("Forge: Task '" .. task.name .. "' " .. (opts.task and "updated" or "created"), vim.log.levels.INFO)
 	end
 
 	---Navigate to next field

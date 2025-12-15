@@ -6,7 +6,7 @@ A simple but extensive task runner for Neovim
 
 - **Task Providers**: Auto-discover tasks from justfiles, npm scripts, Cargo (via rust-analyzer LSP)
 - **Task Bundles**: Group multiple tasks to run together
-- **Output Processing**: Parse build errors with vim's errorformat; specify `compiler` per-task for multi-language projects
+- **Output Processing**: Parse build errors with vim's errorformat; configure processors per-task for multi-language projects
 - **Quickfix Integration**: Errors populate quickfix list; opens in [trouble.nvim](https://github.com/folke/trouble.nvim) if installed
 - **Floating Terminal**: View task output in floating windows
 - **Toggle Terminal**: Built-in toggle terminal (`:ForgeTerm`)
@@ -132,14 +132,29 @@ keymaps = false
 
 ## Task Definition
 
-Tasks can specify a `compiler` field for proper errorformat parsing:
+Tasks can specify processor configuration for proper error parsing:
 
 ```lua
 {
   name = "build",
   cmd = "cargo build",
-  compiler = "cargo",  -- uses cargo's errorformat
+  processors = {
+    errorformat = { compiler = "cargo" },  -- uses cargo's errorformat
+  },
 }
+```
+
+Processors can be specified as simple strings (use defaults) or tables with config:
+
+```lua
+-- Use default errorformat (generic patterns)
+processors = { "errorformat" }
+
+-- Use specific compiler's errorformat
+processors = { errorformat = { compiler = "cargo" } }
+
+-- Multiple processors
+processors = { "cargo", errorformat = { compiler = "gcc" } }
 ```
 
 ## Lualine

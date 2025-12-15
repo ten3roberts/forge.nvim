@@ -25,15 +25,10 @@ local util = require("forge.util")
 ---@param bufnr number
 ---@param cb fun(err: any, result: CargoRunnable[]|nil)
 local function request_runnables(client, bufnr, cb)
-	client.request(
-		"experimental/runnables",
-		{
-			textDocument = vim.lsp.util.make_text_document_params(bufnr),
-			position = nil, -- nil = all runnables in file
-		},
-		cb,
-		bufnr
-	)
+	client.request("experimental/runnables", {
+		textDocument = vim.lsp.util.make_text_document_params(bufnr),
+		position = nil, -- nil = all runnables in file
+	}, cb, bufnr)
 end
 
 -- Wrap callback-based request into async function
@@ -116,7 +111,7 @@ function M.load_tasks()
 		return {}
 	end
 
-	local runnables = util.timed("lsp/cargo: query runnables", function()
+	local runnables = util.warn_hang("lsp/cargo: query runnables", function()
 		return query_runnables(bufnr)
 	end, 500)
 

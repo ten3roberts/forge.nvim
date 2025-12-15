@@ -2,6 +2,9 @@ local M = {}
 local async = require("plenary.async")
 local log = require("plenary.log").new({ plugin = "forge", level = "debug" })
 
+-- Forge icon (anvil/hammer nerdfonts icon)
+M.ICON = "󱁤"
+
 function M.format_time(ms)
 	local d, h, m, s = 0, 0, 0, 0
 	d = math.floor(ms / 86400000)
@@ -36,11 +39,18 @@ end
 local uv = vim.loop
 
 function M.log_error(msg)
-	vim.notify(msg, vim.log.levels.ERROR)
+	vim.notify(M.ICON .. " " .. msg, vim.log.levels.ERROR)
 end
 
 function M.warn(msg)
-	vim.notify(msg, vim.log.levels.WARN)
+	vim.notify(M.ICON .. " " .. msg, vim.log.levels.WARN)
+end
+
+---Notify with forge icon
+---@param msg string
+---@param level? integer vim.log.levels value (defaults to INFO)
+function M.notify(msg, level)
+	vim.notify(M.ICON .. " " .. msg, level or vim.log.levels.INFO)
 end
 
 ---@param path string
@@ -363,8 +373,25 @@ end
 ---@type fun(f: (fun(): T), timeout: number, on_timeout: fun()|nil): T|nil
 M.timeout = async.wrap(timeout_cb, 4)
 
+---@generic T
+---@param func fun():T
+---@return T
+function M.warn_hang(msg, func, timeout)
+	local done = false
+
+	vim.defer_fn(function()
+		if not done then
+			M.log_error(string.format("%s timed out after %dms", msg, timeout))
+		end
+	end, timeout)
+
+	local ret = func()
+	done = true
+	return ret
+end
+
 function M.report(msg, level)
-	vim.notify(msg, level or vim.log.levels.INFO, { title = "Forge.nvim" })
+	vim.notify(M.ICON .. " " .. msg, level or vim.log.levels.INFO, { title = "Forge.nvim" })
 end
 
 ---Async wrapper using jobstart (yields in plenary async context)
@@ -436,28 +463,6 @@ end
 ---@param msg string
 function M.debug(msg)
 	log.debug(msg)
-end
-
----Measure and log execution time for a function
----Warns if execution exceeds threshold
----@generic T
----@param name string Label for the timing log
----@param fn fun(): T Function to time
----@param warn_ms? number Threshold in ms to trigger warning (default: 100)
----@return T
-function M.timed(name, fn, warn_ms)
-	warn_ms = warn_ms or 100
-	local start = vim.loop.now()
-	local result = fn()
-	local elapsed = vim.loop.now() - start
-
-	if elapsed > warn_ms then
-		log.warn(name .. " took " .. elapsed .. "ms")
-	else
-		log.debug(name .. ": " .. elapsed .. "ms")
-	end
-
-	return result
 end
 
 return M

@@ -45,8 +45,8 @@ function M.persist_tasks()
 		table.insert(t, json)
 	end
 
-	local jsonString = vim.json.encode({ tasks = t })
-	util.write_file_async(TASKS_FILE, jsonString)
+	local jsonString = vim.json.encode({ tasks = t }, { indent = 2 })
+	util.write_file_async(TASKS_FILE, jsonString .. "\n")
 end
 
 ---@async

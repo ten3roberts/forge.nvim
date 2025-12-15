@@ -1,5 +1,6 @@
 local Popup = require("nui.popup")
 local Task = require("forge.task")
+local util = require("forge.util")
 
 local M = {}
 
@@ -29,7 +30,7 @@ function M.open(opts)
 	end, all_tasks)
 
 	if #available_tasks == 0 then
-		vim.notify("Forge: No command tasks available to bundle", vim.log.levels.WARN)
+		util.notify("Forge: No command tasks available to bundle", vim.log.levels.WARN)
 		return
 	end
 
@@ -145,7 +146,7 @@ function M.open(opts)
 			if line ~= LINES.NAME_VALUE then
 				vim.cmd("stopinsert")
 				if line ~= BUTTON_LINE then
-					vim.notify("Cannot edit this line", vim.log.levels.WARN)
+					util.notify("Cannot edit this line", vim.log.levels.WARN)
 				end
 			end
 		end,
@@ -203,12 +204,12 @@ function M.open(opts)
 		-- Validate required fields
 		if name == "" then
 			vim.api.nvim_win_set_cursor(winid, { LINES.NAME_VALUE, 2 })
-			vim.notify("Forge: Name is required", vim.log.levels.WARN)
+			util.notify("Forge: Name is required", vim.log.levels.WARN)
 			return
 		end
 
 		if #task_names == 0 then
-			vim.notify("Forge: Select at least one task", vim.log.levels.WARN)
+			util.notify("Forge: Select at least one task", vim.log.levels.WARN)
 			return
 		end
 
@@ -228,7 +229,7 @@ function M.open(opts)
 			require("forge.provider.library_provider").add_task(bundle)
 		end
 
-		vim.notify(
+		util.notify(
 			"Forge: Bundle '" .. bundle.name .. "' " .. (opts.task and "updated" or "created"),
 			vim.log.levels.INFO
 		)

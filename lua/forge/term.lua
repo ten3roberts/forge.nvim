@@ -2,6 +2,7 @@ local api = vim.api
 local fn = vim.fn
 local CommandTask = require("forge.task.command")
 local joblist = require("forge.job_list")
+local util = require("forge.util")
 
 local M = {}
 
@@ -197,7 +198,7 @@ function M.send(nr, cmd)
 	if job and job.jobnr and job.running then
 		fn.chansend(job.jobnr, cmd .. "\n")
 	else
-		vim.notify("ForgeTerm: Terminal " .. nr .. " is not running", vim.log.levels.WARN)
+		util.notify("ForgeTerm: Terminal " .. nr .. " is not running", vim.log.levels.WARN)
 	end
 end
 
@@ -216,7 +217,7 @@ local function send_when_ready(nr, cmd, retries)
 			send_when_ready(nr, cmd, retries - 1)
 		end, 50)
 	else
-		vim.notify("ForgeTerm: Terminal " .. nr .. " failed to start", vim.log.levels.WARN)
+		util.notify("ForgeTerm: Terminal " .. nr .. " failed to start", vim.log.levels.WARN)
 	end
 end
 

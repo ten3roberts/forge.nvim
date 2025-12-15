@@ -56,6 +56,25 @@ local function provider_name(provider)
 	return provider.name or tostring(provider):gsub("table: ", "")
 end
 
+---Deduplicate tasks by name (first occurrence wins - provider priority)
+---@param tasks Task[]
+---@return Task[]
+local function dedupe_tasks(tasks)
+	local seen = {}
+	local result = {}
+
+	for _, task in ipairs(tasks) do
+		if not seen[task.name] then
+			seen[task.name] = true
+			table.insert(result, task)
+		else
+			log.debug("Skipping duplicate task '" .. task.name .. "' (already provided by earlier provider)")
+		end
+	end
+
+	return result
+end
+
 ---Validate bundles against the full task list
 ---Removes invalid bundles and logs errors
 ---@param tasks Task[]
@@ -120,14 +139,14 @@ local function load_provider_tasks(provider)
 				return provider_tasks
 			else
 				local err = not ok and provider_tasks or "no tasks returned"
-				log.debug("Provider " .. name .. " failed: " .. tostring(err))
+				util.log_error(string.format("Provider %s failed: %s", name, err))
 				return {}
 			end
 		end,
 		PROVIDER_TIMEOUT_MS,
 		function()
 			timed_out = true
-			log.warn("Provider " .. name .. " timed out after " .. PROVIDER_TIMEOUT_MS .. "ms")
+			util.log_error(string.format("Provider %s timed out after %dms", name, PROVIDER_TIMEOUT_MS))
 		end
 	)
 
@@ -151,8 +170,6 @@ end
 ---@async
 ---@return Task[]
 function M.load_tasks_async()
-	local results = {}
-
 	log.debug("Loading tasks from " .. #M.providers .. " providers")
 
 	-- Early return if no providers (async.util.join blocks on empty list)
@@ -163,17 +180,36 @@ function M.load_tasks_async()
 
 	M.loading = true
 
+	-- Store results per provider index to preserve order
+	local provider_results = {}
+	for i = 1, #M.providers do
+		provider_results[i] = {}
+	end
+
 	-- Build list of async functions to run in parallel
 	local futures = {}
-	for _, provider in ipairs(M.providers) do
+	for i, provider in ipairs(M.providers) do
 		table.insert(futures, function()
 			local tasks = load_provider_tasks(provider)
-			vim.list_extend(results, tasks)
+			provider_results[i] = tasks
 		end)
 	end
 
 	-- Run all providers in parallel
 	async.util.join(futures)
+
+	-- Merge results in provider order (first provider wins for duplicates)
+	-- Also set provider name on each task
+	local results = {}
+	for i, provider in ipairs(M.providers) do
+		for _, task in ipairs(provider_results[i]) do
+			task.provider = provider.name
+			table.insert(results, task)
+		end
+	end
+
+	-- Dedupe by task name (first occurrence wins - provider priority)
+	results = dedupe_tasks(results)
 
 	-- Validate bundles against the full task list
 	results = validate_bundles(results)

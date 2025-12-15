@@ -13,9 +13,10 @@ local GENERIC_ERRORFORMAT = table.concat({
 
 ---@param output string[]
 ---@param job Job
+---@param config? { compiler?: string }
 ---@return ProcessorResult[]
-function M.on_exit(output, job)
-	local compiler = job.task.compiler
+function M.on_exit(output, job, config)
+	local compiler = config and config.compiler
 
 	local efm
 	if compiler then

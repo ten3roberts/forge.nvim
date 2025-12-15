@@ -17,7 +17,6 @@ local cache = {
 }
 local CACHE_TTL_MS = 5 * 60 * 1000 -- 5 minutes
 
-
 ---Truncate string to max length with ellipsis
 ---@param str string
 ---@param max_len number
@@ -68,27 +67,25 @@ end
 ---@async
 ---@return table[]|nil
 local function fetch_sessions()
-	return util.timed("opencode: fetch sessions", function()
-		local result = util.timed("opencode: system call", function()
-			return util.system_async({ "opencode", "session", "list", "--format", "json", "-n", "25" })
-		end, 500)
+	local result = util.warn_hang("opencode: system call", function()
+		return util.system_async({ "opencode", "session", "list", "--format", "json", "-n", "25" })
+	end, 500)
 
-		if result.code ~= 0 then
-			log.debug("opencode: session list failed: " .. (result.stderr or ""))
+	if result.code ~= 0 then
+		util.report_error("opencode: session list failed: " .. (result.stderr or ""))
+		return nil
+	end
+
+	local sessions = (function()
+		local ok, data = pcall(vim.json.decode, result.stdout or "")
+		if not ok or not data then
+			util.report_error("opencode: failed to parse sessions JSON\n\n" .. result.stdout)
 			return nil
 		end
+		return data
+	end)()
 
-		local sessions = (function()
-			local ok, data = pcall(vim.json.decode, result.stdout or "")
-			if not ok or not data then
-				log.debug("opencode: failed to parse sessions JSON")
-				return nil
-			end
-			return data
-		end)()
-
-		return sessions
-	end, 1000)
+	return sessions
 end
 
 ---Get sessions, using cache if valid
