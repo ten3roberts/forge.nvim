@@ -2,6 +2,7 @@ local M = {}
 
 local provider = require("forge.provider")
 local joblist = require("forge.job_list")
+local Job = require("forge.job")
 local Task = require("forge.task")
 local util = require("forge.util")
 
@@ -75,7 +76,7 @@ local default_jobs_picker_keymaps = {
 
 ---@type ForgeKeymaps
 local default_keymaps = {
-	tasks = { "<leader>sr", "<leader>ss" },
+	tasks = { "<leader>sr", "<leader>ss", "<C-s>" },
 	stop_all = "<leader>sx",
 	new = "<leader>sn",
 	term = "<leader>ht",
@@ -89,24 +90,19 @@ local default_config = {
 		require("forge.provider.just"),
 		require("forge.provider.npm"),
 		require("forge.provider.lsp.cargo"),
-		require("forge.provider.opencode"),
+		-- require("forge.provider.opencode"),
 	},
-	terminal = {
-		kind = "float",
-		height = { 0.6, 40 },
-		width = { 0.8, 120 },
-		border = "rounded",
-	},
+	terminal = Job.default_term_config,
 	keymaps = default_keymaps,
 	default_processors = { "errorformat" },
 	processors = {},
 	quickfix = {
-		auto_open = false,
+		auto_open = true,
 	},
-	job_dispose_timeout = 300, -- 5 minutes
+	job_dispose_timeout = 5 * 60,
 	persistence = {
 		enabled = true,
-		restore_delay = 1000,
+		restore_delay = 500,
 	},
 }
 
@@ -149,7 +145,7 @@ local function setup_persistence()
 	-- Try to restore session on VimEnter (with delay)
 	vim.api.nvim_create_autocmd("VimEnter", {
 		callback = function()
-			local delay = persistence_config.restore_delay or 1000
+			local delay = persistence_config.restore_delay or 200
 			vim.defer_fn(function()
 				session.try_restore()
 			end, delay)
@@ -227,7 +223,8 @@ local function setup_commands()
 
 			-- Complete subcommands
 			if n == 2 then
-				local subcmds = { "run", "tasks", "jobs", "stop", "new", "edit", "save-bundle", "restore", "clear-session" }
+				local subcmds =
+					{ "run", "tasks", "jobs", "stop", "new", "edit", "save-bundle", "restore", "clear-session" }
 				return vim.tbl_filter(function(s)
 					return s:find(arglead, 1, true) == 1
 				end, subcmds)

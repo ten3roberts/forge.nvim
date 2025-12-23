@@ -37,7 +37,7 @@ local function sanitize_cwd(cwd)
 	-- Remove leading slash, replace remaining slashes with dashes
 	local sanitized = cwd:gsub("^/", ""):gsub("/", "-")
 	-- Replace invalid filesystem characters with %
-	sanitized = sanitized:gsub("[<>:\"|?*\\]", "%%")
+	sanitized = sanitized:gsub('[<>:"|?*\\]', "%%")
 	return sanitized .. ".json"
 end
 
@@ -216,7 +216,7 @@ local function resolve_tasks(entries, callback)
 	end)
 end
 
----Show restore confirmation using vim.ui.select
+---Show restore confirmation using vim.fn.confirm (blocking)
 ---@param state SessionState
 ---@param on_restore fun(tasks: Task[])
 local function show_restore_confirm(state, on_restore)
@@ -226,28 +226,24 @@ local function show_restore_confirm(state, on_restore)
 		table.insert(task_lines, t.provider .. ":" .. t.name)
 	end
 
-	local prompt = "Restore " .. #state.tasks .. " tasks? (" .. table.concat(task_lines, ", ") .. ")"
+	local prompt = string.format("Restore %d tasks?\n%s", #state.tasks, table.concat(task_lines, "\n"))
 
-	vim.ui.select({ "Yes", "No", "Select" }, {
-		prompt = prompt,
-	}, function(choice)
-		if choice == "Yes" then
-			resolve_tasks(state.tasks, function(resolved, missing)
-				for _, m in ipairs(missing) do
-					util.notify(
-						"Forge: Failed to recover persistent task: " .. m.provider .. ":" .. m.name .. "\n\nRemoving",
-						vim.log.levels.ERROR
-					)
-				end
-				on_restore(resolved)
-			end)
-		elseif choice == "Select" then
-			M.pick_restore(state, on_restore)
-		else
-			-- "No" or nil: do nothing, delete state
-			async.run(delete_state)
-		end
-	end)
+	-- vim.fn.confirm is blocking and returns 1-indexed choice (0 if cancelled)
+	local choice = vim.fn.confirm(prompt, "&Yes\n&No\n&Select", 2)
+
+	if choice == 1 then -- Yes
+		resolve_tasks(state.tasks, function(resolved, missing)
+			for _, m in ipairs(missing) do
+				util.notify(
+					"Forge: Failed to recover persistent task: " .. m.provider .. ":" .. m.name .. "\n\nRemoving",
+					vim.log.levels.ERROR
+				)
+			end
+			on_restore(resolved)
+		end)
+	elseif choice == 3 then -- Select
+		M.pick_restore(state, on_restore)
+	end
 end
 
 ---Show picker to select which tasks to restore

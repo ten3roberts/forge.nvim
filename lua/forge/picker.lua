@@ -63,14 +63,6 @@ local function format_job_status(job)
 	end
 end
 
--- Float terminal config for preview
-local float_config = {
-	kind = "float",
-	height = { 0.7, 80 },
-	width = { 0.8, 120 },
-	border = "rounded",
-}
-
 -- Compact centered layout (like vim.ui.select)
 local select_layout = {
 	layout = {
@@ -113,8 +105,33 @@ local function build_picker_items(tasks)
 		})
 	end
 
-	-- Sort by frecency score (highest first)
+	-- Sort: running first (by started_at), then completed (by started_at), then frecency
 	table.sort(items, function(a, b)
+		-- Get most recent started_at for each task's jobs
+		local a_jobs = a.task:get_jobs()
+		local b_jobs = b.task:get_jobs()
+		local a_started = #a_jobs > 0 and a_jobs[#a_jobs].started_at or nil
+		local b_started = #b_jobs > 0 and b_jobs[#b_jobs].started_at or nil
+
+		-- Tasks with jobs come first
+		local a_has_job = a_started ~= nil
+		local b_has_job = b_started ~= nil
+		if a_has_job ~= b_has_job then
+			return a_has_job
+		end
+
+		-- If both have jobs, running tasks come first
+		if a_has_job and b_has_job then
+			local a_running = a.running_count > 0
+			local b_running = b.running_count > 0
+			if a_running ~= b_running then
+				return a_running
+			end
+			-- Same running status: sort by started_at descending
+			return a_started > b_started
+		end
+
+		-- Neither has jobs: sort by frecency
 		return a.frecency_score > b.frecency_score
 	end)
 
@@ -146,7 +163,26 @@ function M.pick_tasks(opts)
 
 		local items = build_picker_items(tasks)
 
-		Snacks.picker.pick({
+		-- Track picker state for subscription cleanup
+		local picker_ref = nil
+
+		-- Subscribe to job events to refresh picker
+		joblist.subscribe("start", function(_)
+			if picker_ref and not picker_ref.closed then
+				picker_ref:refresh()
+				return true
+			end
+			return false
+		end)
+		joblist.subscribe("exit", function(_)
+			if picker_ref and not picker_ref.closed then
+				picker_ref:refresh()
+				return true
+			end
+			return false
+		end)
+
+		picker_ref = Snacks.picker.pick({
 			source = "Forge Tasks",
 			items = items,
 			layout = select_layout,
@@ -200,16 +236,16 @@ function M.pick_tasks(opts)
 				return ret
 			end,
 			confirm = function(picker)
-				local items = picker:selected({ fallback = true })
+				local selected_items = picker:selected({ fallback = true })
 				picker:close()
-				if #items == 0 then
+				if #selected_items == 0 then
 					return
 				end
 
 				-- Start all selected, focus only the last
 				local last_job
 				local last_task_jobs
-				for _, item in ipairs(items) do
+				for _, item in ipairs(selected_items) do
 					local jobs = item.task:get_jobs()
 					local running_jobs = vim.tbl_filter(function(j)
 						return j.running
@@ -240,14 +276,14 @@ function M.pick_tasks(opts)
 			end,
 			actions = {
 				restart = function(picker)
-					local items = picker:selected({ fallback = true })
+					local selected_items = picker:selected({ fallback = true })
 					picker:close()
-					if #items == 0 then
+					if #selected_items == 0 then
 						return
 					end
 					-- Restart all selected, focus only the last
 					local last_job
-					for _, item in ipairs(items) do
+					for _, item in ipairs(selected_items) do
 						-- Stop existing jobs for this task
 						local old_jobs = item.task:get_jobs()
 						local old_job = old_jobs[#old_jobs] -- most recent
@@ -267,14 +303,14 @@ function M.pick_tasks(opts)
 					end
 				end,
 				restart_all = function(picker)
-					local items = picker:selected({ fallback = true })
+					local selected_items = picker:selected({ fallback = true })
 					picker:close()
-					if #items == 0 then
+					if #selected_items == 0 then
 						return
 					end
 					-- Restart all instances of all selected, focus only the last
 					local last_job
-					for _, item in ipairs(items) do
+					for _, item in ipairs(selected_items) do
 						-- Stop all jobs for this task (bundle-aware)
 						local old_jobs = item.task:get_jobs()
 						for _, j in ipairs(old_jobs) do
@@ -291,13 +327,13 @@ function M.pick_tasks(opts)
 					end
 				end,
 				stop = function(picker)
-					local items = picker:selected({ fallback = true })
-					if #items == 0 then
+					local selected_items = picker:selected({ fallback = true })
+					if #selected_items == 0 then
 						return
 					end
 					-- Stop all selected (bundle-aware)
 					local names = {}
-					for _, item in ipairs(items) do
+					for _, item in ipairs(selected_items) do
 						local jobs = item.task:get_jobs()
 						for _, j in ipairs(jobs) do
 							j:stop()
@@ -343,7 +379,7 @@ function M.pick_tasks(opts)
 					if #jobs > 1 then
 						M.pick_jobs_for_task(item.task)
 					else
-						jobs[1]:open_terminal(float_config)
+						jobs[1]:open_terminal()
 					end
 				end,
 				run_background = function(picker)
@@ -396,8 +432,8 @@ function M.pick_tasks(opts)
 					end
 				end,
 				run_split = function(picker)
-					local items = picker:selected({ fallback = true })
 					picker:close()
+					local items = picker:selected({ fallback = true })
 					if #items == 0 then
 						return
 					end
@@ -491,8 +527,13 @@ local function pick_jobs_impl(opts)
 		return
 	end
 
-	-- Sort by started_at descending (newest first)
+	-- Sort: running first (by started_at), then completed (by started_at)
 	table.sort(jobs, function(a, b)
+		-- Running jobs first
+		if a.running ~= b.running then
+			return a.running
+		end
+		-- Same status: sort by started_at descending
 		return a.started_at > b.started_at
 	end)
 
@@ -510,7 +551,26 @@ local function pick_jobs_impl(opts)
 		})
 	end
 
-	Snacks.picker.pick({
+	-- Track picker state for subscription cleanup
+	local picker_ref = nil
+
+	-- Subscribe to job events to refresh picker
+	joblist.subscribe("start", function(_)
+		if picker_ref and not picker_ref.closed then
+			picker_ref:refresh()
+			return true
+		end
+		return false
+	end)
+	joblist.subscribe("exit", function(_)
+		if picker_ref and not picker_ref.closed then
+			picker_ref:refresh()
+			return true
+		end
+		return false
+	end)
+
+	picker_ref = Snacks.picker.pick({
 		source = opts.title,
 		items = items,
 		layout = select_layout,
@@ -572,7 +632,7 @@ local function pick_jobs_impl(opts)
 					return
 				end
 				picker:close()
-				item.job:open_terminal(float_config)
+				item.job:open_terminal()
 			end,
 			dismiss = function(picker, item)
 				if not item then

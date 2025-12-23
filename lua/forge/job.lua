@@ -19,6 +19,7 @@ local session = require("forge.session")
 ---@field disposal_timer uv_timer_t|nil
 ---@field disposed boolean
 ---@field activity_autocmd number|nil
+---@field subscribers table<JobEvent, JobCallback[]>
 local Job = {}
 Job.__index = Job
 
@@ -39,6 +40,7 @@ function Job.create(task)
 		disposal_timer = nil,
 		disposed = false,
 		activity_autocmd = nil,
+		subscribers = { start = {}, exit = {} },
 	}, Job)
 end
 
@@ -148,6 +150,9 @@ function Job:_do_start()
 		self.running = false
 		self.exitCode = code
 
+		-- Emit exit event (even if disposed, subscribers may want to know)
+		joblist.emit("exit", self)
+
 		-- Skip cleanup if job was already disposed (e.g., during restart)
 		if self.disposed then
 			return
@@ -214,7 +219,8 @@ function Job:start(old_job)
 		end
 	end
 
-	local termbuf = api.nvim_create_buf(false, true)
+	local termbuf = api.nvim_create_buf(true, false)
+	api.nvim_set_option_value("bufhidden", "hide", { buf = termbuf })
 	self.termbuf = termbuf
 	self.started_at = vim.loop.now()
 	self.last_output_at = self.started_at
@@ -231,6 +237,7 @@ function Job:start(old_job)
 	frecency.record_use(self.task.name)
 
 	joblist.add_job(self)
+	joblist.emit("start", self)
 
 	-- Schedule session persistence save
 	session.schedule_save()
@@ -267,6 +274,13 @@ function Job:stop()
 	if self.running and self.jobnr then
 		fn.jobstop(self.jobnr)
 	end
+end
+
+---Subscribe to this job's lifecycle events
+---@param event JobEvent
+---@param callback JobCallback
+function Job:subscribe(event, callback)
+	table.insert(self.subscribers[event], callback)
 end
 
 ---Dispose the job (remove from list, cleanup resources)
@@ -324,6 +338,13 @@ local function resolve_size(size, parent_size)
 	return math.ceil(min)
 end
 
+Job.default_term_config = {
+	kind = "float",
+	height = { 0.6, 80 },
+	width = { 0.8, 180 },
+	border = "shadow",
+}
+
 ---@class TermConfig
 ---@field height number|number[]
 ---@field width number|number[]
@@ -335,12 +356,7 @@ end
 ---@param bufnr number terminal buffer number
 ---@return number|nil window handle
 local function open_term_window(config, bufnr)
-	config = vim.tbl_extend("keep", config or {}, {
-		height = { 0.6, 40 },
-		width = { 0.8, 120 },
-		kind = "float",
-		border = "rounded",
-	})
+	config = vim.tbl_extend("keep", config or {}, Job.default_term_config)
 
 	local function open_split(split)
 		vim.cmd(split)

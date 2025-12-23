@@ -49,14 +49,40 @@ function M.get_config()
 	return config
 end
 
+---Expand vim special patterns in a string (%, #, <cword>, etc.)
+---@param s string
+---@return string
+local function expand_command(s)
+	-- Expand % # and modifiers like :p :h :t :r :e
+	-- Also expand <cword>, <cfile>, <cexpr>, etc.
+	return s:gsub("([%%#][:phtre]*)", fn.expand):gsub("(<%a+>[:phtre]*)", fn.expand)
+end
+
 ---Get or create a term task for the given number
 ---@param nr number
+---@param cmd? string Optional command to run instead of shell
 ---@return CommandTask
-local function get_or_create_task(nr)
+local function get_or_create_task(nr, cmd)
+	local command = cmd or vim.o.shell
+	local existing = term_tasks[nr]
+
+	-- If command differs from existing task's command, create a new task
+	if existing and existing.command ~= command then
+		-- Stop any running job for the old task
+		local jobs = joblist.find_by_task(existing.name)
+		for _, job in ipairs(jobs) do
+			if job.running then
+				job:stop()
+			end
+		end
+		term_tasks[nr] = nil
+	end
+
 	if not term_tasks[nr] then
 		term_tasks[nr] = CommandTask.create({
 			name = TASK_PREFIX .. nr,
-			command = vim.o.shell,
+			shortname = cmd and ("term:" .. nr .. " " .. cmd) or ("term:" .. nr),
+			command = command,
 			-- Terminal config is applied at open time based on float/split choice
 		})
 	end
@@ -72,10 +98,11 @@ local function get_job(nr)
 		return nil
 	end
 	local jobs = joblist.find_by_task(task.name)
-	-- Return most recent non-disposed job
+	-- Return most recent non-disposed job that is still running or has a valid buffer
 	for i = #jobs, 1, -1 do
-		if not jobs[i].disposed then
-			return jobs[i]
+		local job = jobs[i]
+		if not job.disposed and job.running and job.termbuf and api.nvim_buf_is_valid(job.termbuf) then
+			return job
 		end
 	end
 	return nil
@@ -128,6 +155,7 @@ end
 
 ---@class ToggleTermOpts
 ---@field float? boolean Use float mode (default) instead of split
+---@field cmd? string Command to run instead of shell
 
 ---Toggle terminal by number
 ---@param nr? number Terminal number (default 0)
@@ -136,7 +164,7 @@ function M.toggle(nr, opts)
 	nr = nr or 0
 	opts = opts or {}
 
-	local task = get_or_create_task(nr)
+	local task = get_or_create_task(nr, opts.cmd)
 	local job = get_job(nr)
 
 	-- Determine terminal config
@@ -202,25 +230,6 @@ function M.send(nr, cmd)
 	end
 end
 
----Send command to terminal once it's ready
----@param nr number
----@param cmd string
----@param retries? number
-local function send_when_ready(nr, cmd, retries)
-	retries = retries or 20 -- ~1 second total with 50ms intervals
-
-	local job = get_job(nr)
-	if job and job.jobnr and job.running then
-		fn.chansend(job.jobnr, cmd .. "\n")
-	elseif retries > 0 then
-		vim.defer_fn(function()
-			send_when_ready(nr, cmd, retries - 1)
-		end, 50)
-	else
-		util.notify("ForgeTerm: Terminal " .. nr .. " failed to start", vim.log.levels.WARN)
-	end
-end
-
 ---Setup ForgeTerm user command
 function M.setup_command()
 	api.nvim_create_user_command("ForgeTerm", function(opts)
@@ -243,13 +252,13 @@ function M.setup_command()
 			end
 		end
 
-		-- Toggle the terminal
-		M.toggle(nr)
-
-		-- Send command if provided
+		-- Expand vim special patterns (%, #, <cword>, etc.) in command
 		if cmd then
-			send_when_ready(nr, cmd)
+			cmd = expand_command(cmd)
 		end
+
+		-- Toggle the terminal with the command as the job (not sent to shell)
+		M.toggle(nr, { cmd = cmd })
 	end, {
 		nargs = "*",
 		desc = "Toggle ForgeTerm terminal",
